@@ -1,0 +1,186 @@
+/**
+ * Genera supabase/seed.sql a partir de src/server/db/seedData.ts
+ * (misma fuente que el fallback en memoria → IDs idénticos).
+ *
+ * Uso: npm run seed:generate
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getSeedTenants, seedUuid } from '../src/server/db/seedData.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+const q = (value: string | null | undefined): string =>
+  value === null || value === undefined ? 'NULL' : `'${value.replace(/'/g, "''")}'`;
+const json = (value: unknown): string => `${q(JSON.stringify(value))}::jsonb`;
+
+function insert(table: string, columns: string[], rows: string[][], conflict: string): string {
+  if (rows.length === 0) return '';
+  const values = rows.map((r) => `  (${r.join(', ')})`).join(',\n');
+  return `INSERT INTO public.${table} (${columns.join(', ')}) VALUES\n${values}\nON CONFLICT ${conflict} DO NOTHING;\n`;
+}
+
+const out: string[] = [
+  '-- ============================================================================',
+  '-- Heccom — seed de datos de prueba (GENERADO: no editar a mano)',
+  '-- Fuente: src/server/db/seedData.ts  |  Regenerar con: npm run seed:generate',
+  '-- Requiere 001_initial_schema.sql y 002_product_media_variation_filter.sql.',
+  '-- Ejecutar con un rol que no esté sujeto a RLS (service role / postgres).',
+  '-- Las columnas generadas (products.search_vector, inventory_records.ats) no se insertan:',
+  '--   ats = allocation - reserved, por lo que allocation = ats_quantity del seed.',
+  '-- Las imágenes usan el esquema `mock:HEX|Etiqueta` (SVG de color vía disImageHelper).',
+  '-- ============================================================================',
+  '',
+  'BEGIN;',
+  '',
+];
+
+for (const { tenant, settings, catalog } of getSeedTenants()) {
+  out.push(`-- ---------------------------------------------------------------------------`);
+  out.push(`-- Tenant: ${tenant.slug}`);
+  out.push(`-- ---------------------------------------------------------------------------`);
+
+  out.push(
+    insert(
+      'tenants',
+      ['id', 'slug', 'name', 'custom_domain', 'status'],
+      [[q(tenant.id), q(tenant.slug), q(tenant.name), 'NULL', q(tenant.status)]],
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'tenant_settings',
+      [
+        'id', 'tenant_id', 'plp_page_size', 'currency', 'locale', 'branding',
+        'whatsapp_phone', 'notification_email', 'bank_details', 'store_address',
+        'delivery_enabled', 'pickup_enabled', 'payment_methods',
+      ],
+      [[
+        q(settings.id), q(tenant.id), String(settings.plp_page_size), q(settings.currency),
+        q(settings.locale), json(settings.branding), q(settings.whatsapp_phone),
+        q(settings.notification_email), json(settings.bank_details), json(settings.store_address),
+        String(settings.delivery_enabled), String(settings.pickup_enabled),
+        json(settings.payment_methods),
+      ]],
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'categories',
+      ['id', 'tenant_id', 'parent_id', 'slug', 'name', 'description', 'image_path', 'sort_order'],
+      catalog.categories.map((c) => [
+        q(c.id), q(tenant.id), q(c.parentId), q(c.slug), q(c.name), q(c.description),
+        q(c.imagePath), String(c.sortOrder),
+      ]),
+      '(id)'
+    )
+  );
+
+  // Masters / standard primero para respetar la FK master_product_id.
+  const ordered = [
+    ...catalog.products.filter((p) => p.type !== 'variation'),
+    ...catalog.products.filter((p) => p.type === 'variation'),
+  ];
+  out.push(
+    insert(
+      'products',
+      [
+        'id', 'tenant_id', 'product_type', 'master_product_id', 'sku', 'slug', 'name',
+        'short_description', 'description', 'brand', 'primary_image_path', 'video_path',
+        'variation_attributes', 'is_online', 'is_searchable', 'created_at',
+      ],
+      ordered.map((p) => [
+        q(p.id), q(tenant.id), q(p.type), q(p.masterId), q(p.sku), q(p.slug), q(p.name),
+        q(p.shortDescription), q(p.description), q(p.brand), q(p.primaryImagePath),
+        q(p.videoPath), json(p.variationAttributes), String(p.isOnline), String(p.isSearchable),
+        q(p.createdAt),
+      ]),
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'product_categories',
+      ['tenant_id', 'product_id', 'category_id', 'is_primary'],
+      Object.entries(catalog.productCategories).flatMap(([productId, categoryIds]) =>
+        categoryIds.map((categoryId, i) => [q(tenant.id), q(productId), q(categoryId), String(i === 0)])
+      ),
+      '(tenant_id, product_id, category_id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'product_media',
+      ['id', 'tenant_id', 'product_id', 'media_type', 'storage_path', 'alt_text', 'swatch_value', 'sort_order', 'variation_filter'],
+      catalog.media.map((m) => [
+        q(m.id), q(tenant.id), q(m.productId), q(m.type), q(m.path), q(m.alt),
+        q(m.swatchValue), String(m.sortOrder), json(m.variationFilter),
+      ]),
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'inventory_records',
+      ['id', 'tenant_id', 'product_id', 'allocation', 'reserved', 'perpetual'],
+      Object.values(catalog.inventory).map((i) => [
+        q(seedUuid(`${tenant.slug}:inventory:${i.productId}`)), q(tenant.id), q(i.productId),
+        String(i.atsQuantity), '0', String(i.perpetual),
+      ]),
+      '(id)'
+    )
+  );
+
+  const listBookId = seedUuid(`${tenant.slug}:pricebook:list`);
+  const saleBookId = seedUuid(`${tenant.slug}:pricebook:sale`);
+  out.push(
+    insert(
+      'pricebooks',
+      ['id', 'tenant_id', 'name', 'pricebook_type', 'currency', 'is_active', 'priority'],
+      [
+        [q(listBookId), q(tenant.id), q('Precios de lista'), q('list'), q(settings.currency), 'true', '0'],
+        [q(saleBookId), q(tenant.id), q('Precios de oferta'), q('sale'), q(settings.currency), 'true', '10'],
+      ],
+      '(id)'
+    )
+  );
+
+  const entries: string[][] = [];
+  for (const price of Object.values(catalog.prices)) {
+    if (price.listCents !== null) {
+      entries.push([
+        q(seedUuid(`${tenant.slug}:pbe:list:${price.productId}`)), q(tenant.id), q(listBookId),
+        q(price.productId), String(price.listCents), '1',
+      ]);
+    }
+    if (price.saleCents !== null) {
+      entries.push([
+        q(seedUuid(`${tenant.slug}:pbe:sale:${price.productId}`)), q(tenant.id), q(saleBookId),
+        q(price.productId), String(price.saleCents), '1',
+      ]);
+    }
+  }
+  out.push(
+    insert(
+      'pricebook_entries',
+      ['id', 'tenant_id', 'pricebook_id', 'product_id', 'price_cents', 'min_quantity'],
+      entries,
+      '(id)'
+    )
+  );
+}
+
+out.push('COMMIT;', '');
+
+const target = resolve(__dirname, '../supabase/seed.sql');
+mkdirSync(dirname(target), { recursive: true });
+writeFileSync(target, out.join('\n'));
+console.log(`seed.sql generado: ${target}`);

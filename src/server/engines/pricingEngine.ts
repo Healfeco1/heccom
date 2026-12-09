@@ -1,16 +1,62 @@
+import type { CatalogIndex } from '../db/catalogIndex.js';
+import { getOnlineVariants } from '../db/catalogIndex.js';
+import type { CatalogProduct } from '../db/catalogTypes.js';
 import type { ProductPrice } from '../../shared/types/index.js';
 import { buildProductPrice } from '../models/productTileModel.js';
 
+export interface ResolvedPricing {
+  listCents: number | null;
+  saleCents: number | null;
+  effectiveCents: number;
+  /** `true` si el precio es el mínimo entre variantes con precios distintos. */
+  priceFrom: boolean;
+}
+
+function effectiveOf(list: number | null, sale: number | null): number {
+  return sale !== null && (list === null || sale < list) ? sale : (list ?? 0);
+}
+
 /**
- * Engine skeleton para resolución de Pricebooks (`list` y `sale`) por tenant.
+ * Engine de precios: resuelve `list` y `sale` (pricebooks) por producto.
+ * Un `master` toma el precio de su variante más barata ("desde").
  */
 export class PricingEngine {
-  public async getProductPrice(
-    _tenantId: string,
-    _productId: string,
+  public resolveVariantPricing(index: CatalogIndex, productId: string): ResolvedPricing {
+    const price = index.snapshot.prices[productId];
+    const list = price?.listCents ?? null;
+    const sale = price?.saleCents ?? null;
+    return {
+      listCents: list,
+      saleCents: sale,
+      effectiveCents: effectiveOf(list, sale),
+      priceFrom: false,
+    };
+  }
+
+  public resolveProductPricing(index: CatalogIndex, product: CatalogProduct): ResolvedPricing {
+    if (product.type !== 'master') {
+      return this.resolveVariantPricing(index, product.id);
+    }
+
+    const variants = getOnlineVariants(index, product).map((variant) =>
+      this.resolveVariantPricing(index, variant.id)
+    );
+    if (variants.length === 0) {
+      return { listCents: null, saleCents: null, effectiveCents: 0, priceFrom: false };
+    }
+
+    const cheapest = variants.reduce((min, v) => (v.effectiveCents < min.effectiveCents ? v : min));
+    const priceFrom = variants.some((v) => v.effectiveCents !== cheapest.effectiveCents);
+    return { ...cheapest, priceFrom };
+  }
+
+  public getProductPrice(
+    index: CatalogIndex,
+    productId: string,
     options: { currency?: string; locale?: string } = {}
-  ): Promise<ProductPrice> {
-    return buildProductPrice(null, null, options.currency, options.locale);
+  ): ProductPrice {
+    const pricing = this.resolveVariantPricing(index, productId);
+    return buildProductPrice(pricing.listCents, pricing.saleCents, options.currency, options.locale);
   }
 }
 

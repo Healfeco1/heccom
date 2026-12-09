@@ -46,6 +46,45 @@ export interface DisImageProps {
 const DEFAULT_PLACEHOLDER_SVG =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'%3E%3Crect width='400' height='400' fill='%23f3f4f6'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%239ca3af' font-family='sans-serif' font-size='20'%3ESin imagen%3C/text%3E%3C/svg%3E";
 
+function escapeXml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Imágenes de prueba (seed / mock): `mock:<HEX>|<Etiqueta>` genera un SVG de color
+ * sin depender de Supabase Storage. Solo para desarrollo y datos de ejemplo.
+ */
+function buildMockImage(spec: string): string {
+  const [hexRaw, labelRaw = ''] = spec.split('|');
+  const hex = /^[0-9a-fA-F]{6}$/.test(hexRaw) ? hexRaw : 'e5e7eb';
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const textColor = luminance > 0.6 ? '#1f2937' : '#ffffff';
+
+  const words = labelRaw.split(' ');
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if ((current + ' ' + word).trim().length > 20 && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = (current + ' ' + word).trim();
+    }
+  }
+  if (current) lines.push(current);
+
+  const startY = 300 - ((lines.length - 1) * 36) / 2;
+  const tspans = lines
+    .map((line, i) => `<text x="300" y="${startY + i * 36}" text-anchor="middle" dominant-baseline="middle" fill="${textColor}" font-family="sans-serif" font-size="28">${escapeXml(line)}</text>`)
+    .join('');
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><rect width="600" height="600" fill="#${hex}"/>${tspans}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 function readEnvValue(clientKey: string, serverKey: string): string | undefined {
   const importMetaEnv = (
     import.meta as unknown as { env?: Record<string, string | undefined> }
@@ -86,6 +125,10 @@ export function getDisImageUrl(
 
   if (trimmed.startsWith('data:')) {
     return trimmed;
+  }
+
+  if (trimmed.startsWith('mock:')) {
+    return buildMockImage(trimmed.slice('mock:'.length));
   }
 
   const profileConfig = DIS_PROFILES[profile];

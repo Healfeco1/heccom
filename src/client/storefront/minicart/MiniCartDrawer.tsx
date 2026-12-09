@@ -25,7 +25,7 @@ export function MiniCartDrawer({ isOpen, onClose }: MiniCartDrawerProps) {
           </button>
         </div>
         <div className="flex flex-1 items-center justify-center text-sm text-gray-500">
-          Tu carrito está vacío.
+          Tu carrito estará disponible en la Fase 3.
         </div>
       </div>
     </div>

@@ -33,10 +33,12 @@ export interface SearchRefinementValue {
   label: string;
   count: number;
   selected: boolean;
+  swatchHex?: string | null;
 }
 
 export interface SearchRefinement {
   id: string;
+  type: 'category' | 'attribute' | 'brand';
   label: string;
   values: SearchRefinementValue[];
 }

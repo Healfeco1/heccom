@@ -1,34 +1,30 @@
+import {
+  formatAttributeValue,
+  getAttributeDisplayType,
+  getAttributeLabel,
+  getColorHex,
+  sortAttributeNames,
+} from '../../shared/helpers/attributeDisplay.js';
 import { getDisImageUrl } from '../../shared/helpers/disImageHelper.js';
 import type {
-  ProductType,
   SearchFilters,
   SearchProductsParams,
   SearchProductsResult,
+  SearchRefinement,
   SearchSortOption,
   SearchSuggestionItem,
   SearchSuggestionsResult,
 } from '../../shared/types/index.js';
-import { getSupabaseAdminClient } from '../db/supabaseClient.js';
-import { AppError } from '../middlewares/errorHandler.js';
-import {
-  buildProductTileModel,
-  type ProductTileSourceRow,
-} from '../models/productTileModel.js';
+import type { CatalogIndex } from '../db/catalogIndex.js';
+import type { CatalogProduct } from '../db/catalogTypes.js';
+import { inventoryEngine } from './inventoryEngine.js';
+import { loadCatalogIndex, productEngine } from './productEngine.js';
+import { pricingEngine } from './pricingEngine.js';
 
 const DEFAULT_PLP_PAGE_SIZE = 12;
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_SUGGESTIONS_LIMIT = 6;
-
-interface ProductDbRow {
-  id: string;
-  slug: string;
-  sku: string;
-  name: string;
-  short_description: string | null;
-  product_type: ProductType;
-  brand: string | null;
-  primary_image_path: string | null;
-}
+const SORT_OPTIONS: SearchSortOption[] = ['relevance', 'newest', 'price_asc', 'price_desc', 'name_asc'];
 
 /**
  * Resuelve el tamaño de página efectivo respetando `tenant_settings.plp_page_size`
@@ -39,63 +35,234 @@ export function resolvePageSize(
   tenantPlpPageSize: number | undefined
 ): number {
   const tenantDefault =
-    typeof tenantPlpPageSize === 'number' &&
-    Number.isFinite(tenantPlpPageSize) &&
-    tenantPlpPageSize > 0
+    typeof tenantPlpPageSize === 'number' && Number.isFinite(tenantPlpPageSize) && tenantPlpPageSize > 0
       ? Math.floor(tenantPlpPageSize)
       : DEFAULT_PLP_PAGE_SIZE;
 
   const candidate =
-    typeof requestedPageSize === 'number' &&
-    Number.isFinite(requestedPageSize) &&
-    requestedPageSize > 0
+    typeof requestedPageSize === 'number' && Number.isFinite(requestedPageSize) && requestedPageSize > 0
       ? Math.floor(requestedPageSize)
       : tenantDefault;
 
   return Math.min(Math.max(candidate, 1), MAX_PAGE_SIZE);
 }
 
+export function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function normalizePage(page: number | undefined): number {
-  if (typeof page !== 'number' || !Number.isFinite(page) || page < 1) {
-    return 1;
-  }
-  return Math.floor(page);
+  return typeof page === 'number' && Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
 }
 
 function normalizeSort(sort: SearchSortOption | undefined): SearchSortOption {
-  const allowed: SearchSortOption[] = [
-    'relevance',
-    'newest',
-    'price_asc',
-    'price_desc',
-    'name_asc',
-  ];
-  return sort && allowed.includes(sort) ? sort : 'relevance';
+  return sort && SORT_OPTIONS.includes(sort) ? sort : 'relevance';
 }
 
-function buildEmptySearchResult(
-  params: SearchProductsParams,
-  page: number,
-  pageSize: number,
-  sort: SearchSortOption,
-  appliedFilters: SearchFilters
-): SearchProductsResult {
-  return {
-    context: params.context,
-    query: (params.query ?? '').trim(),
-    sort,
-    items: [],
-    pagination: {
-      page,
-      pageSize,
-      totalItems: 0,
-      totalPages: 0,
-      hasNextPage: false,
-      hasPreviousPage: page > 1,
-    },
-    appliedFilters,
-    availableRefinements: [],
-  };
+// ---------------------------------------------------------------------------
+// Candidatos (productos listables) con datos derivados precalculados
+// ---------------------------------------------------------------------------
+interface Candidate {
+  product: CatalogProduct;
+  variants: CatalogProduct[];
+  categoryIds: Set<string>;
+  priceCents: number;
+  inStock: boolean;
+  nameNorm: string;
+  skuNorm: string;
+  searchText: string;
+  order: number;
+}
+
+type Scope = 'storefront' | 'admin';
+const candidateCache: Record<Scope, WeakMap<CatalogIndex, Candidate[]>> = {
+  storefront: new WeakMap(),
+  admin: new WeakMap(),
+};
+
+function getCandidates(index: CatalogIndex, scope: Scope): Candidate[] {
+  const cached = candidateCache[scope].get(index);
+  if (cached) return cached;
+
+  const candidates: Candidate[] = [];
+  index.snapshot.products.forEach((product, order) => {
+    if (product.type === 'variation') return;
+    if (scope === 'storefront' && !(product.isOnline && product.isSearchable)) return;
+
+    const allVariants = index.variationsByMaster.get(product.id) ?? [];
+    const variants = scope === 'storefront' ? allVariants.filter((v) => v.isOnline) : allVariants;
+    if (product.type === 'master' && variants.length === 0 && scope === 'storefront') return;
+
+    const categoryIds = new Set(index.snapshot.productCategories[product.id] ?? []);
+    const categoryNames = [...categoryIds].map((id) => index.categoriesById.get(id)?.name ?? '');
+    const attributeValues = variants.flatMap((v) => Object.values(v.variationAttributes));
+
+    candidates.push({
+      product,
+      variants,
+      categoryIds,
+      priceCents: pricingEngine.resolveProductPricing(index, product).effectiveCents,
+      inStock: inventoryEngine.getProductInventory(index, product).inStock,
+      nameNorm: normalizeText(product.name),
+      skuNorm: normalizeText(product.sku),
+      searchText: normalizeText(
+        [
+          product.name,
+          product.sku,
+          ...variants.map((v) => v.sku),
+          product.brand ?? '',
+          product.shortDescription ?? '',
+          ...categoryNames,
+          ...attributeValues.map((v) => v.replace(/-/g, ' ')),
+        ].join(' ')
+      ),
+      order,
+    });
+  });
+
+  candidateCache[scope].set(index, candidates);
+  return candidates;
+}
+
+function matchesFilters(
+  index: CatalogIndex,
+  candidate: Candidate,
+  filters: SearchFilters,
+  tokens: string[]
+): boolean {
+  if (filters.productTypes?.length && !filters.productTypes.includes(candidate.product.type)) {
+    return false;
+  }
+
+  if (tokens.length > 0 && !tokens.every((token) => candidate.searchText.includes(token))) {
+    return false;
+  }
+
+  if (filters.categorySlug) {
+    const scope = index.categoryScope.get(filters.categorySlug);
+    if (!scope || ![...candidate.categoryIds].some((id) => scope.has(id))) return false;
+  }
+
+  if (filters.brand && candidate.product.brand !== filters.brand) return false;
+  if (typeof filters.minPriceCents === 'number' && candidate.priceCents < filters.minPriceCents) return false;
+  if (typeof filters.maxPriceCents === 'number' && candidate.priceCents > filters.maxPriceCents) return false;
+  if (filters.inStockOnly && !candidate.inStock) return false;
+
+  // Atributos (equivalente a `variation_attributes @> {...}` sobre alguna variante):
+  // OR dentro de un mismo atributo, AND entre atributos, resueltos sobre la MISMA variante.
+  const attributeEntries = Object.entries(filters.attributes ?? {}).filter(([, v]) => v.length > 0);
+  if (attributeEntries.length > 0) {
+    const ok = candidate.variants.some((variant) =>
+      attributeEntries.every(([name, values]) => values.includes(variant.variationAttributes[name]))
+    );
+    if (!ok) return false;
+  }
+
+  return true;
+}
+
+function relevanceScore(candidate: Candidate, queryNorm: string, tokens: string[]): number {
+  if (!queryNorm) return 0;
+  if (candidate.nameNorm === queryNorm) return 100;
+  if (candidate.nameNorm.startsWith(queryNorm)) return 80;
+  if (candidate.nameNorm.includes(queryNorm)) return 60;
+  if (candidate.skuNorm.includes(queryNorm)) return 50;
+  if (tokens.every((t) => candidate.nameNorm.includes(t))) return 40;
+  return 10;
+}
+
+function sortCandidates(list: Candidate[], sort: SearchSortOption, queryNorm: string, tokens: string[]): Candidate[] {
+  const sorted = [...list];
+  switch (sort) {
+    case 'newest':
+      return sorted.sort(
+        (a, b) => b.product.createdAt.localeCompare(a.product.createdAt) || a.order - b.order
+      );
+    case 'price_asc':
+      return sorted.sort((a, b) => a.priceCents - b.priceCents || a.order - b.order);
+    case 'price_desc':
+      return sorted.sort((a, b) => b.priceCents - a.priceCents || a.order - b.order);
+    case 'name_asc':
+      return sorted.sort((a, b) => a.product.name.localeCompare(b.product.name, 'es') || a.order - b.order);
+    case 'relevance':
+    default:
+      return sorted.sort(
+        (a, b) =>
+          relevanceScore(b, queryNorm, tokens) - relevanceScore(a, queryNorm, tokens) || a.order - b.order
+      );
+  }
+}
+
+function buildRefinements(
+  index: CatalogIndex,
+  candidates: Candidate[],
+  filters: SearchFilters,
+  tokens: string[]
+): SearchRefinement[] {
+  const refinements: SearchRefinement[] = [];
+
+  // Categorías (conteo respetando el resto de filtros)
+  const categoryValues = [...index.snapshot.categories]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((category) => ({
+      value: category.slug,
+      label: category.name,
+      count: candidates.filter((c) =>
+        matchesFilters(index, c, { ...filters, categorySlug: category.slug }, tokens)
+      ).length,
+      selected: filters.categorySlug === category.slug,
+    }))
+    .filter((v) => v.count > 0 || v.selected);
+  if (categoryValues.length > 0) {
+    refinements.push({ id: 'category', type: 'category', label: 'Categoría', values: categoryValues });
+  }
+
+  // Atributos de variación (color, talla, sabor, presentación, tamaño)
+  const attributeNames = sortAttributeNames(
+    Array.from(new Set(candidates.flatMap((c) => c.variants.flatMap((v) => Object.keys(v.variationAttributes)))))
+  );
+  for (const name of attributeNames) {
+    const rawValues = Array.from(
+      new Set(candidates.flatMap((c) => c.variants.map((v) => v.variationAttributes[name]).filter(Boolean)))
+    );
+    const isSwatch = getAttributeDisplayType(name) === 'swatch';
+    const values = rawValues
+      .map((value) => ({
+        value,
+        label: formatAttributeValue(name, value),
+        count: candidates.filter((c) =>
+          matchesFilters(index, c, { ...filters, attributes: { ...filters.attributes, [name]: [value] } }, tokens)
+        ).length,
+        selected: Boolean(filters.attributes?.[name]?.includes(value)),
+        swatchHex: isSwatch ? getColorHex(value) : null,
+      }))
+      .filter((v) => v.count > 0 || v.selected);
+    if (values.length > 0) {
+      refinements.push({ id: name, type: 'attribute', label: getAttributeLabel(name), values });
+    }
+  }
+
+  // Marca (solo si hay más de una)
+  const brands = Array.from(new Set(candidates.map((c) => c.product.brand).filter((b): b is string => Boolean(b))));
+  if (brands.length > 1) {
+    refinements.push({
+      id: 'brand',
+      type: 'brand',
+      label: 'Marca',
+      values: brands.map((brand) => ({
+        value: brand,
+        label: brand,
+        count: candidates.filter((c) => matchesFilters(index, c, { ...filters, brand }, tokens)).length,
+        selected: filters.brand === brand,
+      })),
+    });
+  }
+
+  return refinements;
 }
 
 /**
@@ -103,102 +270,36 @@ function buildEmptySearchResult(
  * - PLP (`/api/search/show`, `/api/search/grid`)
  * - Sugerencias predictivas (`/api/search/suggestions`)
  * - Buscador interno del Business Manager Lite (`/api/admin/products`)
+ *
+ * Opera sobre el snapshot del catálogo del tenant (mock en memoria o Supabase con caché de 60 s).
+ * Nota de escalabilidad: el filtrado/ordenamiento se resuelve en memoria; para catálogos grandes
+ * deberá migrarse a consultas SQL (tsvector + JSONB `@>`), manteniendo este mismo contrato.
  */
 export class SearchEngine {
-  public async searchProducts(
-    params: SearchProductsParams
-  ): Promise<SearchProductsResult> {
-    const page = normalizePage(params.page);
-    const pageSize = resolvePageSize(params.pageSize, params.plpPageSize);
-    const offset = (page - 1) * pageSize;
-    const sort = normalizeSort(params.sort);
+  public async searchProducts(params: SearchProductsParams): Promise<SearchProductsResult> {
+    const index = await loadCatalogIndex(params.tenantId);
+    const scope: Scope = params.context === 'admin' ? 'admin' : 'storefront';
+    const candidates = getCandidates(index, scope);
+
+    const filters: SearchFilters = params.filters ?? {};
     const queryText = (params.query ?? '').trim();
-    const appliedFilters: SearchFilters = params.filters ?? {};
-    const currency = params.currency ?? 'MXN';
-    const locale = params.locale ?? 'es-MX';
+    const queryNorm = normalizeText(queryText);
+    const tokens = queryNorm.split(/\s+/).filter(Boolean);
+    const sort = normalizeSort(params.sort);
 
-    const supabase = getSupabaseAdminClient();
-    if (!supabase) {
-      return buildEmptySearchResult(params, page, pageSize, sort, appliedFilters);
-    }
+    const matched = candidates.filter((c) => matchesFilters(index, c, filters, tokens));
+    const sorted = sortCandidates(matched, sort, queryNorm, tokens);
 
-    let dbQuery = supabase
-      .from('products')
-      .select(
-        'id, slug, sku, name, short_description, product_type, brand, primary_image_path',
-        { count: 'exact' }
-      )
-      .eq('tenant_id', params.tenantId);
-
-    // En Storefront (PLP y sugerencias) solo productos activos y buscables;
-    // las variaciones individuales no se listan como tarjetas independientes por defecto.
-    if (params.context !== 'admin') {
-      dbQuery = dbQuery.eq('is_online', true).eq('is_searchable', true);
-      if (!appliedFilters.productTypes?.length) {
-        dbQuery = dbQuery.in('product_type', ['standard', 'master']);
-      }
-    }
-
-    if (appliedFilters.productTypes?.length) {
-      dbQuery = dbQuery.in('product_type', appliedFilters.productTypes);
-    }
-
-    if (appliedFilters.brand) {
-      dbQuery = dbQuery.eq('brand', appliedFilters.brand);
-    }
-
-    if (queryText.length > 0) {
-      const sanitizedPattern = queryText.replace(/[%_]/g, '\\$&');
-      dbQuery = dbQuery.or(
-        `name.ilike.%${sanitizedPattern}%,sku.ilike.%${sanitizedPattern}%`
-      );
-    }
-
-    switch (sort) {
-      case 'name_asc':
-        dbQuery = dbQuery.order('name', { ascending: true });
-        break;
-      case 'newest':
-        dbQuery = dbQuery.order('created_at', { ascending: false });
-        break;
-      case 'price_asc':
-      case 'price_desc':
-      case 'relevance':
-      default:
-        // TODO (Fase 2): Ordenamiento por precio efectivo desde pricebook_entries y ranking ts_rank
-        dbQuery = dbQuery.order('created_at', { ascending: false });
-        break;
-    }
-
-    const { data, count, error } = await dbQuery.range(
-      offset,
-      offset + pageSize - 1
-    );
-
-    if (error) {
-      throw new AppError(
-        500,
-        'SEARCH_QUERY_FAILED',
-        'No se pudo ejecutar la búsqueda de productos',
-        { message: error.message }
-      );
-    }
-
-    const rows = (data ?? []) as ProductDbRow[];
-    const totalItems = count ?? rows.length;
+    const pageSize = resolvePageSize(params.pageSize, params.plpPageSize);
+    const totalItems = sorted.length;
     const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize);
+    const page = totalPages === 0 ? 1 : Math.min(normalizePage(params.page), totalPages);
+    const offset = (page - 1) * pageSize;
 
-    const items = rows.map((row) => {
-      const sourceRow: ProductTileSourceRow = {
-        ...row,
-        list_price_cents: null,
-        sale_price_cents: null,
-        ats: 0,
-        perpetual: false,
-        swatches: [],
-      };
-      return buildProductTileModel(sourceRow, { currency, locale });
-    });
+    const ctx = { currency: params.currency, locale: params.locale };
+    const items = sorted
+      .slice(offset, offset + pageSize)
+      .map((c) => productEngine.buildTile(index, c.product, ctx));
 
     return {
       context: params.context,
@@ -213,8 +314,11 @@ export class SearchEngine {
         hasNextPage: page < totalPages,
         hasPreviousPage: page > 1,
       },
-      appliedFilters,
-      availableRefinements: [],
+      appliedFilters: filters,
+      availableRefinements:
+        params.context === 'plp' || params.context === 'admin'
+          ? buildRefinements(index, candidates, filters, tokens)
+          : [],
     };
   }
 
@@ -231,11 +335,7 @@ export class SearchEngine {
       return { query: '', products: [], totalMatches: 0 };
     }
 
-    const limit = Math.min(
-      Math.max(params.limit ?? DEFAULT_SUGGESTIONS_LIMIT, 1),
-      20
-    );
-
+    const limit = Math.min(Math.max(params.limit ?? DEFAULT_SUGGESTIONS_LIMIT, 1), 20);
     const result = await this.searchProducts({
       tenantId: params.tenantId,
       context: 'suggestions',
@@ -245,6 +345,7 @@ export class SearchEngine {
       query: trimmed,
       page: 1,
       pageSize: limit,
+      sort: 'relevance',
     });
 
     const products: SearchSuggestionItem[] = result.items.map((item) => ({
@@ -252,15 +353,13 @@ export class SearchEngine {
       slug: item.slug,
       sku: item.sku,
       name: item.name,
-      thumbUrl: getDisImageUrl(item.imageUrl, 'thumb'),
-      formattedPrice: item.price.formattedEffectivePrice,
+      thumbUrl: getDisImageUrl(item.imagePath, 'thumb'),
+      formattedPrice: item.priceFrom
+        ? `Desde ${item.price.formattedEffectivePrice}`
+        : item.price.formattedEffectivePrice,
     }));
 
-    return {
-      query: trimmed,
-      products,
-      totalMatches: result.pagination.totalItems,
-    };
+    return { query: trimmed, products, totalMatches: result.pagination.totalItems };
   }
 }
 

@@ -4,6 +4,8 @@ import type {
   Tenant,
   TenantSettings,
 } from '../../shared/types/index.js';
+import { isMockDataMode } from '../db/runtimeMode.js';
+import { getSeedTenantBySlug } from '../db/seedData.js';
 import { getSupabaseAdminClient } from '../db/supabaseClient.js';
 import { AppError } from './errorHandler.js';
 
@@ -57,24 +59,6 @@ function buildDefaultTenantSettings(tenantId: string): TenantSettings {
     },
     created_at: now,
     updated_at: now,
-  };
-}
-
-function buildDevMockTenant(slug: string): ResolvedTenantContext {
-  const now = new Date().toISOString();
-  const tenantId = '00000000-0000-0000-0000-000000000001';
-  const tenant: Tenant = {
-    id: tenantId,
-    slug,
-    name: `Tienda ${slug}`,
-    custom_domain: null,
-    status: 'active',
-    created_at: now,
-    updated_at: now,
-  };
-  return {
-    tenant,
-    settings: buildDefaultTenantSettings(tenantId),
   };
 }
 
@@ -159,9 +143,9 @@ export function extractTenantDescriptor(req: Request): TenantResolutionDescripto
     return { customDomain: hostname };
   }
 
-  // 5. Mock por defecto en localhost si DEV_MOCK_TENANT=true
-  if (isDevEnv && isLocalHost(hostname) && process.env.DEV_MOCK_TENANT === 'true') {
-    return { slug: 'demo' };
+  // 5. Sin pista de tenant en localhost y modo mock: tienda de ejemplo por defecto
+  if (isDevEnv && isLocalHost(hostname) && isMockDataMode()) {
+    return { slug: 'probiosaludable' };
   }
 
   return null;
@@ -179,17 +163,17 @@ async function fetchTenantFromDatabase(
     return cached.value;
   }
 
+  // Modo mock (seed en memoria): DEV_MOCK_TENANT=true o sin credenciales de Supabase (solo dev).
+  if (isMockDataMode()) {
+    const seed = descriptor.slug ? getSeedTenantBySlug(descriptor.slug) : undefined;
+    if (!seed) return null;
+    const mock: ResolvedTenantContext = { tenant: seed.tenant, settings: seed.settings };
+    tenantCache.set(cacheKey, { value: mock, expiresAt: Date.now() + CACHE_TTL_MS });
+    return mock;
+  }
+
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    if (
-      process.env.NODE_ENV !== 'production' &&
-      process.env.DEV_MOCK_TENANT === 'true' &&
-      descriptor.slug
-    ) {
-      const mock = buildDevMockTenant(descriptor.slug);
-      tenantCache.set(cacheKey, { value: mock, expiresAt: Date.now() + CACHE_TTL_MS });
-      return mock;
-    }
     throw new AppError(
       503,
       'DATABASE_NOT_CONFIGURED',

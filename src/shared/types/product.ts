@@ -9,6 +9,8 @@ export interface ProductMedia {
   url: string;
   alt: string;
   swatchValue?: string | null;
+  /** Filtro por atributos de variación (ej. {"color":"negro"}). Vacío = aplica a todas las variantes. */
+  variationFilter: Record<string, string>;
   sortOrder: number;
 }
 
@@ -34,8 +36,32 @@ export interface ProductSwatch {
   label: string;
   selectable: boolean;
   selected: boolean;
+  swatchHex?: string | null;
   swatchImageUrl?: string | null;
   variationId?: string;
+}
+
+export interface ProductAttributeValue {
+  value: string;
+  label: string;
+  swatchHex: string | null;
+  selected: boolean;
+  /** Existe una variante con este valor combinado con el resto de la selección actual. */
+  selectable: boolean;
+  /** La variante resultante tiene existencias (ATS > 0 o perpetual). */
+  inStock: boolean;
+}
+
+export interface ProductAttributeGroup {
+  id: string;
+  label: string;
+  displayType: 'swatch' | 'button';
+  values: ProductAttributeValue[];
+}
+
+export interface ProductCategoryRef {
+  slug: string;
+  name: string;
 }
 
 export interface ProductTile {
@@ -46,9 +72,14 @@ export interface ProductTile {
   shortDescription: string | null;
   productType: ProductType;
   brand: string | null;
+  /** Ruta cruda en Storage (el cliente la transforma con disImageHelper). */
+  imagePath: string | null;
   imageUrl: string;
   imageAlt: string;
+  categorySlugs: string[];
   price: ProductPrice;
+  /** `true` cuando el precio mostrado es el mínimo de varias variantes ("desde"). */
+  priceFrom: boolean;
   inventory: ProductInventory;
   swatches: ProductSwatch[];
 }
@@ -56,8 +87,12 @@ export interface ProductTile {
 export interface ProductFull extends ProductTile {
   description: string | null;
   masterProductId: string | null;
+  /** ID de la variante resuelta (o del producto standard). Usado por el carrito en Fase 3. */
+  variantId: string;
   variationAttributes: Record<string, string>;
+  selectedAttributes: Record<string, string>;
+  attributes: ProductAttributeGroup[];
+  categories: ProductCategoryRef[];
   gallery: ProductMedia[];
   videoUrl: string | null;
-  variations: ProductTile[];
 }

@@ -1,13 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { SearchSortOption } from '../../shared/types/index.js';
 import { searchEngine } from '../engines/searchEngine.js';
 import { AppError } from '../middlewares/errorHandler.js';
-
-function parseOptionalInt(raw: unknown): number | undefined {
-  if (typeof raw !== 'string' || !raw.trim()) return undefined;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
+import {
+  firstString,
+  parseOptionalInt,
+  parseSearchFilters,
+  parseSort,
+} from './queryParsers.js';
 
 function extractSearchParams(req: Request) {
   if (!req.tenantId || !req.tenantSettings) {
@@ -19,17 +18,11 @@ function extractSearchParams(req: Request) {
     plpPageSize: req.tenantSettings.plp_page_size,
     currency: req.tenantSettings.currency,
     locale: req.tenantSettings.locale,
-    query: typeof req.query.q === 'string' ? req.query.q : undefined,
+    query: firstString(req.query.q),
     page: parseOptionalInt(req.query.page),
     pageSize: parseOptionalInt(req.query.pageSize),
-    sort: (typeof req.query.sort === 'string'
-      ? req.query.sort
-      : undefined) as SearchSortOption | undefined,
-    filters: {
-      categorySlug:
-        typeof req.query.category === 'string' ? req.query.category : undefined,
-      brand: typeof req.query.brand === 'string' ? req.query.brand : undefined,
-    },
+    sort: parseSort(req.query.sort),
+    filters: parseSearchFilters(req.query),
   };
 }
 
@@ -102,7 +95,7 @@ export async function suggestions(
       throw new AppError(400, 'TENANT_REQUIRED', 'Contexto de tenant no resuelto');
     }
 
-    const query = typeof req.query.q === 'string' ? req.query.q : '';
+    const query = firstString(req.query.q) ?? '';
     const limit = parseOptionalInt(req.query.limit);
 
     const result = await searchEngine.getSearchSuggestions({

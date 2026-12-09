@@ -34,6 +34,9 @@ export default defineConfig({
       workbox: {
         navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ['**/*.{js,css,html,svg,png,webp}'],
+        // El Service Worker no debe precachear el bundle del Business Manager Lite:
+        // el Storefront público nunca descarga código de /admin.
+        globIgnores: ['**/Admin*.js'],
       },
     }),
   ],
@@ -53,16 +56,7 @@ export default defineConfig({
       },
     },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('/src/client/admin/')) {
-            return 'admin';
-          }
-          return undefined;
-        },
-      },
-    },
-  },
+  // Aislamiento del Business Manager Lite: se logra con React.lazy() en AppRouter (code splitting
+  // natural). NO usar manualChunks para /admin: Rollup arrastra dependencias compartidas (react,
+  // react-router) al chunk "admin" y el entry del Storefront terminaría importándolo.
 });

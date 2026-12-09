@@ -16,6 +16,8 @@ export interface ProductTileSourceRow {
   product_type: ProductType;
   brand: string | null;
   primary_image_path?: string | null;
+  category_slugs?: string[];
+  price_from?: boolean;
   list_price_cents?: number | null;
   sale_price_cents?: number | null;
   ats?: number | null;
@@ -95,8 +97,11 @@ export function buildProductTileModel(
     shortDescription: row.short_description,
     productType: row.product_type,
     brand: row.brand,
+    imagePath: row.primary_image_path ?? null,
     imageUrl: getDisImageUrl(row.primary_image_path, 'plp'),
     imageAlt: row.name,
+    categorySlugs: row.category_slugs ?? [],
+    priceFrom: row.price_from ?? false,
     price: buildProductPrice(row.list_price_cents, row.sale_price_cents, currency, locale),
     inventory: buildProductInventory(row.ats, row.perpetual),
     swatches: row.swatches ?? [],

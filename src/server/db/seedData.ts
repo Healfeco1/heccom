@@ -1,0 +1,679 @@
+import { createHash } from 'node:crypto';
+import {
+  COLOR_HEX,
+  formatAttributeValue,
+} from '../../shared/helpers/attributeDisplay.js';
+import type { Tenant, TenantSettings } from '../../shared/types/index.js';
+import type {
+  CatalogCategory,
+  CatalogInventory,
+  CatalogMedia,
+  CatalogPrice,
+  CatalogProduct,
+  CatalogSnapshot,
+  SeedTenantData,
+} from './catalogTypes.js';
+
+/** UUID determinista (v5-like) para que el seed en memoria y supabase/seed.sql coincidan. */
+export function seedUuid(key: string): string {
+  const h = createHash('sha1').update(`heccom:${key}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const SAMPLE_VIDEO_URL =
+  'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
+
+const FLAVOR_HEX: Record<string, string> = {
+  chocolate: '5b3a29',
+  vainilla: 'f3e5ab',
+  fresa: 'f9a8d4',
+  sandia: 'fb7185',
+  limon: 'fde047',
+  'frutos-rojos': 'be123c',
+  neutro: 'e5e7eb',
+  'chocolate-cacahuate': '7c4a2d',
+  'cookies-crema': 'e7d7b8',
+  cremosa: 'd9b382',
+  crujiente: 'c08a4a',
+  'chocolate-oscuro': '3f2a20',
+  'chocolate-blanco': 'f5efe0',
+  'canela-miel': 'c28a3b',
+  'coco-tostado': 'e8d8b5',
+  'coco-chocolate': '6b4a3a',
+  natural: 'd9b382',
+  'sal-de-mar': 'ddd0b8',
+  'chile-limon': 'b45309',
+  chipotle: '9a3412',
+};
+
+function slugify(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+function abbrev(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function hashNumber(key: string): number {
+  return parseInt(createHash('sha1').update(key).digest('hex').slice(0, 6), 16);
+}
+
+/** Stock ATS determinista: ~12% agotado, ~18% bajo (1-3), resto 5-40. */
+function defaultStock(key: string): number {
+  const n = hashNumber(key) % 100;
+  if (n < 12) return 0;
+  if (n < 30) return 1 + (n % 3);
+  return 5 + (hashNumber(`${key}:q`) % 36);
+}
+
+function cartesian(attrs: Record<string, string[]>): Record<string, string>[] {
+  return Object.entries(attrs).reduce<Record<string, string>[]>(
+    (acc, [name, values]) => acc.flatMap((a) => values.map((v) => ({ ...a, [name]: v }))),
+    [{}]
+  );
+}
+
+function roundSale(listCents: number, percent: number): number {
+  return Math.round((listCents * (100 - percent)) / 100 / 100) * 100;
+}
+
+interface StandardSpec {
+  sku: string;
+  slug: string;
+  name: string;
+  shortDescription: string;
+  description: string;
+  categories: string[];
+  hex: string;
+  listCents: number;
+  saleCents?: number;
+  atsQuantity: number;
+  perpetual?: boolean;
+}
+
+interface MasterSpec {
+  sku: string;
+  slug: string;
+  name: string;
+  shortDescription: string;
+  description: string;
+  categories: string[];
+  attributes: Record<string, string[]>;
+  listCents: number | ((attrs: Record<string, string>) => number);
+  salePercent?: number;
+  hex: string;
+  mediaAttribute?: string;
+  imagesPerValue?: number;
+  videoPath?: string;
+}
+
+class TenantSeedBuilder {
+  public readonly categories: CatalogCategory[] = [];
+  public readonly products: CatalogProduct[] = [];
+  public readonly productCategories: Record<string, string[]> = {};
+  public readonly media: CatalogMedia[] = [];
+  public readonly inventory: Record<string, CatalogInventory> = {};
+  public readonly prices: Record<string, CatalogPrice> = {};
+
+  private counter = 0;
+  private readonly categoryIds = new Map<string, string>();
+
+  constructor(
+    private readonly tenantSlug: string,
+    private readonly brand: string
+  ) {}
+
+  addCategory(slug: string, name: string, description: string): void {
+    const id = seedUuid(`${this.tenantSlug}:category:${slug}`);
+    this.categoryIds.set(slug, id);
+    this.categories.push({
+      id,
+      parentId: null,
+      slug,
+      name,
+      description,
+      imagePath: null,
+      sortOrder: this.categories.length,
+    });
+  }
+
+  private nextCreatedAt(): string {
+    const base = Date.UTC(2026, 0, 1, 12, 0, 0);
+    return new Date(base + this.counter++ * 3_600_000).toISOString();
+  }
+
+  private linkCategories(productId: string, slugs: string[]): void {
+    this.productCategories[productId] = slugs.map((slug) => {
+      const id = this.categoryIds.get(slug);
+      if (!id) throw new Error(`Categoría no definida en seed: ${slug}`);
+      return id;
+    });
+  }
+
+  private pushMedia(
+    productId: string,
+    path: string,
+    alt: string,
+    sortOrder: number,
+    filter: Record<string, string>,
+    swatchValue: string | null
+  ): void {
+    this.media.push({
+      id: seedUuid(`${this.tenantSlug}:media:${productId}:${sortOrder}:${path}`),
+      productId,
+      type: 'image',
+      path,
+      alt,
+      swatchValue,
+      variationFilter: filter,
+      sortOrder,
+    });
+  }
+
+  addStandard(spec: StandardSpec): void {
+    const id = seedUuid(`${this.tenantSlug}:product:${spec.slug}`);
+    const hex = spec.hex.replace('#', '');
+    const image1 = `mock:${hex}|${spec.name} 1`;
+    const image2 = `mock:${hex}|${spec.name} 2`;
+
+    this.products.push({
+      id,
+      type: 'standard',
+      masterId: null,
+      sku: spec.sku,
+      slug: spec.slug,
+      name: spec.name,
+      shortDescription: spec.shortDescription,
+      description: spec.description,
+      brand: this.brand,
+      primaryImagePath: image1,
+      videoPath: null,
+      variationAttributes: {},
+      isOnline: true,
+      isSearchable: true,
+      createdAt: this.nextCreatedAt(),
+    });
+    this.linkCategories(id, spec.categories);
+    this.pushMedia(id, image1, spec.name, 0, {}, null);
+    this.pushMedia(id, image2, spec.name, 1, {}, null);
+    this.inventory[id] = {
+      productId: id,
+      atsQuantity: spec.atsQuantity,
+      perpetual: spec.perpetual ?? false,
+    };
+    this.prices[id] = { productId: id, listCents: spec.listCents, saleCents: spec.saleCents ?? null };
+  }
+
+  addMaster(spec: MasterSpec): void {
+    const masterId = seedUuid(`${this.tenantSlug}:product:${spec.slug}`);
+    const mediaAttr = spec.mediaAttribute;
+    const mediaValues: Array<string | null> = mediaAttr ? spec.attributes[mediaAttr] : [null];
+    const imagesPerValue = spec.imagesPerValue ?? 2;
+
+    const hexFor = (value: string | null): string => {
+      if (!value || !mediaAttr) return spec.hex.replace('#', '');
+      const source = mediaAttr === 'color' ? COLOR_HEX[value] : FLAVOR_HEX[value];
+      return (source ?? spec.hex).replace('#', '');
+    };
+
+    const mediaPathsByValue = new Map<string, string>();
+    let firstPath: string | null = null;
+    let sort = 0;
+    for (const value of mediaValues) {
+      for (let i = 1; i <= imagesPerValue; i += 1) {
+        const valueLabel = value && mediaAttr ? ` ${formatAttributeValue(mediaAttr, value)}` : '';
+        const path = `mock:${hexFor(value)}|${spec.name}${valueLabel} ${i}`;
+        if (!firstPath) firstPath = path;
+        if (value && !mediaPathsByValue.has(value)) mediaPathsByValue.set(value, path);
+        this.pushMedia(
+          masterId,
+          path,
+          `${spec.name}${valueLabel}`,
+          sort,
+          value && mediaAttr ? { [mediaAttr]: value } : {},
+          value
+        );
+        sort += 1;
+      }
+    }
+
+    this.products.push({
+      id: masterId,
+      type: 'master',
+      masterId: null,
+      sku: spec.sku,
+      slug: spec.slug,
+      name: spec.name,
+      shortDescription: spec.shortDescription,
+      description: spec.description,
+      brand: this.brand,
+      primaryImagePath: firstPath,
+      videoPath: spec.videoPath ?? null,
+      variationAttributes: {},
+      isOnline: true,
+      isSearchable: true,
+      createdAt: this.nextCreatedAt(),
+    });
+    this.linkCategories(masterId, spec.categories);
+
+    for (const attrs of cartesian(spec.attributes)) {
+      const values = Object.values(attrs);
+      const variantSlug = slugify(`${spec.slug}-${values.join('-')}`);
+      const variantId = seedUuid(`${this.tenantSlug}:product:${variantSlug}`);
+      const labels = Object.entries(attrs).map(([n, v]) => formatAttributeValue(n, v));
+      const listCents =
+        typeof spec.listCents === 'function' ? spec.listCents(attrs) : spec.listCents;
+
+      this.products.push({
+        id: variantId,
+        type: 'variation',
+        masterId,
+        sku: `${spec.sku}-${values.map(abbrev).join('-')}`,
+        slug: variantSlug,
+        name: `${spec.name} - ${labels.join(' / ')}`,
+        shortDescription: null,
+        description: null,
+        brand: this.brand,
+        primaryImagePath:
+          (mediaAttr && mediaPathsByValue.get(attrs[mediaAttr])) || firstPath,
+        videoPath: null,
+        variationAttributes: attrs,
+        isOnline: true,
+        isSearchable: false,
+        createdAt: this.nextCreatedAt(),
+      });
+      this.inventory[variantId] = {
+        productId: variantId,
+        atsQuantity: defaultStock(`${this.tenantSlug}:${variantSlug}`),
+        perpetual: false,
+      };
+      this.prices[variantId] = {
+        productId: variantId,
+        listCents,
+        saleCents: spec.salePercent ? roundSale(listCents, spec.salePercent) : null,
+      };
+    }
+  }
+
+  snapshot(tenantId: string): CatalogSnapshot {
+    return {
+      tenantId,
+      categories: this.categories,
+      products: this.products,
+      productCategories: this.productCategories,
+      media: this.media,
+      inventory: this.inventory,
+      prices: this.prices,
+    };
+  }
+}
+
+interface TenantConfig {
+  slug: string;
+  name: string;
+  tagline: string;
+  primaryColor: string;
+  accentColor: string;
+  plpPageSize: number;
+}
+
+function buildTenantShell(cfg: TenantConfig): { tenant: Tenant; settings: TenantSettings } {
+  const tenantId = seedUuid(`tenant:${cfg.slug}`);
+  const created = '2026-01-01T00:00:00.000Z';
+  return {
+    tenant: {
+      id: tenantId,
+      slug: cfg.slug,
+      name: cfg.name,
+      custom_domain: null,
+      status: 'active',
+      created_at: created,
+      updated_at: created,
+    },
+    settings: {
+      id: seedUuid(`tenant-settings:${cfg.slug}`),
+      tenant_id: tenantId,
+      plp_page_size: cfg.plpPageSize,
+      currency: 'MXN',
+      locale: 'es-MX',
+      branding: {
+        primaryColor: cfg.primaryColor,
+        accentColor: cfg.accentColor,
+        tagline: cfg.tagline,
+        logoPath: null,
+        faviconPath: null,
+      },
+      whatsapp_phone: null,
+      notification_email: null,
+      bank_details: {},
+      store_address: {},
+      delivery_enabled: true,
+      pickup_enabled: true,
+      payment_methods: {
+        bank_transfer: true,
+        cash_on_delivery: true,
+        pay_in_store: true,
+        stripe: false,
+        mercadopago: false,
+      },
+      created_at: created,
+      updated_at: created,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// a) probiosaludable — alimentos veganos (standard + perpetual)
+// ---------------------------------------------------------------------------
+function buildProbiosaludable(): SeedTenantData {
+  const cfg: TenantConfig = {
+    slug: 'probiosaludable',
+    name: 'Probiosaludable',
+    tagline: 'Alimentos veganos hechos con ingredientes reales',
+    primaryColor: '#166534',
+    accentColor: '#84cc16',
+    plpPageSize: 12,
+  };
+  const shell = buildTenantShell(cfg);
+  const b = new TenantSeedBuilder(cfg.slug, 'Probiosaludable');
+
+  b.addCategory('galletas', 'Galletas', 'Galletas veganas sin lácteos ni huevo.');
+  b.addCategory('panes', 'Panes', 'Panes artesanales de fermentación lenta.');
+  b.addCategory('quesos-veganos', 'Quesos veganos', 'Quesos a base de nueces y semillas.');
+
+  const std = (
+    sku: string,
+    slug: string,
+    name: string,
+    cat: string,
+    hex: string,
+    listCents: number,
+    ats: number,
+    short: string,
+    saleCents?: number
+  ) =>
+    b.addStandard({
+      sku,
+      slug,
+      name,
+      shortDescription: short,
+      description: `${name}. ${short} Elaborado en lotes pequeños, 100% vegetal y sin conservadores artificiales.`,
+      categories: [cat],
+      hex,
+      listCents,
+      saleCents,
+      atsQuantity: ats,
+      perpetual: true,
+    });
+
+  std('PRO-GAL-001', 'galletas-avena-datil', 'Galletas de avena y dátil', 'galletas', 'c9a66b', 6500, 60, 'Endulzadas solo con dátil.');
+  std('PRO-GAL-002', 'galletas-doble-chocolate', 'Galletas de doble chocolate', 'galletas', '5b3a29', 7500, 45, 'Cacao puro y chispas de chocolate amargo.', 6500);
+  std('PRO-GAL-003', 'galletas-coco-limon', 'Galletas de coco y limón', 'galletas', 'e8e1a0', 6900, 50, 'Frescas, con ralladura de limón.');
+  std('PRO-GAL-004', 'galletas-almendra', 'Galletas de almendra', 'galletas', 'd8b98a', 7900, 40, 'Harina de almendra, sin gluten añadido.');
+  std('PRO-PAN-001', 'pan-masa-madre', 'Pan de masa madre', 'panes', 'b98b55', 8500, 30, 'Fermentación de 24 horas.');
+  std('PRO-PAN-002', 'pan-semillas', 'Pan de semillas', 'panes', '8a6a3d', 9500, 28, 'Linaza, girasol, chía y ajonjolí.');
+  std('PRO-PAN-003', 'pan-nuez-arandano', 'Pan de nuez y arándano', 'panes', '7c4f5a', 9900, 24, 'Dulce natural y textura crujiente.', 8900);
+  std('PRO-PAN-004', 'pan-integral-centeno', 'Pan integral de centeno', 'panes', '6b5a43', 8900, 26, 'Alto en fibra, miga densa.');
+  std('PRO-QUE-001', 'queso-almendra', 'Queso de almendra', 'quesos-veganos', 'efe6cf', 12900, 20, 'Cremoso, madurado con cultivos vegetales.');
+  std('PRO-QUE-002', 'queso-anacardo-ahumado', 'Queso de anacardo ahumado', 'quesos-veganos', 'd9a066', 13900, 18, 'Sabor ahumado intenso.');
+  std('PRO-QUE-003', 'parmesano-nuez', 'Parmesano vegano de nuez', 'quesos-veganos', 'f1e3b0', 11900, 35, 'Ideal para pastas y ensaladas.');
+  std('PRO-QUE-004', 'queso-crema-coco', 'Queso crema de coco', 'quesos-veganos', 'f7f3e8', 10900, 22, 'Untable, suave y ligero.');
+  std('PRO-QUE-005', 'mozzarella-anacardo', 'Mozzarella de anacardo', 'quesos-veganos', 'f4efe0', 12500, 16, 'Se derrite y gratina.');
+
+  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+}
+
+// ---------------------------------------------------------------------------
+// b) fitnessqueenmx — ropa deportiva (master/variation color x talla)
+// ---------------------------------------------------------------------------
+function buildFitnessQueen(): SeedTenantData {
+  const cfg: TenantConfig = {
+    slug: 'fitnessqueenmx',
+    name: 'Fitness Queen MX',
+    tagline: 'Ropa deportiva que te acompaña en cada rutina',
+    primaryColor: '#be185d',
+    accentColor: '#111827',
+    plpPageSize: 12,
+  };
+  const shell = buildTenantShell(cfg);
+  const b = new TenantSeedBuilder(cfg.slug, 'Fitness Queen MX');
+
+  b.addCategory('leggings', 'Leggings', 'Leggings de compresión y soporte.');
+  b.addCategory('tops', 'Tops', 'Tops deportivos de soporte bajo, medio y alto.');
+  b.addCategory('sets', 'Sets', 'Conjuntos de dos piezas coordinados.');
+
+  const tallas = ['s', 'm', 'l'];
+  const master = (
+    code: string,
+    slug: string,
+    name: string,
+    cat: string,
+    listCents: number,
+    colors: string[],
+    short: string,
+    salePercent?: number,
+    videoPath?: string
+  ) =>
+    b.addMaster({
+      sku: `FQ-${code}`,
+      slug,
+      name,
+      shortDescription: short,
+      description: `${name}. ${short} Tela suave de secado rápido, costuras planas y ajuste que no se transparenta. Ideal para gimnasio, yoga y uso diario.`,
+      categories: [cat],
+      attributes: { color: colors, talla: tallas },
+      listCents,
+      salePercent,
+      hex: '9ca3af',
+      mediaAttribute: 'color',
+      imagesPerValue: 2,
+      videoPath,
+    });
+
+  master('LEG01', 'leggings-seamless-push-up', 'Leggings Seamless Push-Up', 'leggings', 89900, ['negro', 'vino', 'azul-marino'], 'Sin costuras con efecto realce.', 20, SAMPLE_VIDEO_URL);
+  master('LEG02', 'leggings-cintura-alta', 'Leggings Cintura Alta', 'leggings', 79900, ['negro', 'gris', 'morado'], 'Cintura alta con control de abdomen.');
+  master('LEG03', 'leggings-scrunch', 'Leggings Scrunch', 'leggings', 84900, ['rosa', 'negro', 'verde-salvia'], 'Detalle fruncido en la parte trasera.', 15);
+  master('LEG04', 'leggings-capri', 'Leggings Capri', 'leggings', 69900, ['negro', 'arena'], 'Largo capri, perfecto para clima cálido.');
+  master('LEG05', 'leggings-texturizado', 'Leggings Texturizado', 'leggings', 92900, ['lila', 'negro', 'gris'], 'Textura acanalada de alta elasticidad.');
+  master('LEG06', 'biker-short', 'Biker Short', 'leggings', 59900, ['negro', 'coral', 'blanco'], 'Short ciclista de compresión media.', 25);
+  master('TOP01', 'top-soporte-medio', 'Top Deportivo Soporte Medio', 'tops', 54900, ['negro', 'rosa', 'blanco'], 'Soporte medio con copas removibles.');
+  master('TOP02', 'top-crop-cruzado', 'Top Crop Cruzado', 'tops', 49900, ['vino', 'negro'], 'Espalda cruzada y corte crop.', 10);
+  master('TOP03', 'top-halter', 'Top Halter', 'tops', 52900, ['coral', 'morado', 'negro'], 'Cuello halter ajustable.');
+  master('TOP04', 'top-racerback', 'Top Racerback', 'tops', 47900, ['gris', 'negro', 'lila'], 'Tirantes racerback para libertad de movimiento.');
+  master('TOP05', 'top-manga-larga', 'Top Manga Larga', 'tops', 64900, ['negro', 'arena'], 'Manga larga con pulgar integrado.');
+  master('TOP06', 'tank-dry-fit', 'Tank Dry-Fit', 'tops', 42900, ['blanco', 'azul-marino', 'rosa'], 'Camiseta sin mangas de secado rápido.', 20);
+  master('SET01', 'set-seamless-2-piezas', 'Set Seamless 2 Piezas', 'sets', 149900, ['negro', 'vino', 'verde-salvia'], 'Top y leggings sin costuras.', 15);
+  master('SET02', 'set-ribbed', 'Set Ribbed', 'sets', 139900, ['lila', 'gris'], 'Conjunto acanalado coordinado.');
+  master('SET03', 'set-biker', 'Set Biker', 'sets', 119900, ['negro', 'coral', 'azul-marino'], 'Top y biker short a juego.', 30);
+  master('SET04', 'set-cruzado', 'Set Cruzado', 'sets', 129900, ['morado', 'negro'], 'Top cruzado con leggings cintura alta.');
+
+  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+}
+
+// ---------------------------------------------------------------------------
+// c) partnerco — suplementos (standard + master sabor/presentacion)
+// ---------------------------------------------------------------------------
+function buildPartnerCo(): SeedTenantData {
+  const cfg: TenantConfig = {
+    slug: 'partnerco',
+    name: 'PartnerCo Suplementos',
+    tagline: 'Suplementación deportiva de calidad',
+    primaryColor: '#0f172a',
+    accentColor: '#f97316',
+    plpPageSize: 8,
+  };
+  const shell = buildTenantShell(cfg);
+  const b = new TenantSeedBuilder(cfg.slug, 'PartnerCo');
+
+  b.addCategory('proteinas', 'Proteínas', 'Whey, vegana y colágeno.');
+  b.addCategory('creatina-aminoacidos', 'Creatina y aminoácidos', 'Rendimiento y recuperación.');
+  b.addCategory('vitaminas', 'Vitaminas y salud', 'Multivitamínicos y omega.');
+  b.addCategory('preentrenos', 'Pre-entrenos', 'Energía y enfoque.');
+  b.addCategory('barras', 'Barras', 'Barras de proteína.');
+
+  const std = (
+    sku: string,
+    slug: string,
+    name: string,
+    cat: string,
+    hex: string,
+    listCents: number,
+    ats: number,
+    short: string,
+    saleCents?: number
+  ) =>
+    b.addStandard({
+      sku,
+      slug,
+      name,
+      shortDescription: short,
+      description: `${name}. ${short} Consulta a tu médico o nutriólogo antes de iniciar cualquier suplementación.`,
+      categories: [cat],
+      hex,
+      listCents,
+      saleCents,
+      atsQuantity: ats,
+    });
+
+  std('PC-CRE-300', 'creatina-monohidratada-300g', 'Creatina Monohidratada 300g', 'creatina-aminoacidos', 'e5e7eb', 54900, 40, 'Micronizada, 60 porciones.');
+  std('PC-BCA-001', 'bcaa-2-1-1', 'BCAA 2:1:1', 'creatina-aminoacidos', '38bdf8', 42900, 15, 'Aminoácidos ramificados para recuperación.');
+  std('PC-MUL-001', 'multivitaminico-daily', 'Multivitamínico Daily', 'vitaminas', 'fbbf24', 31900, 25, '90 cápsulas, fórmula diaria completa.');
+  std('PC-OME-001', 'omega-3', 'Omega 3', 'vitaminas', 'facc15', 28900, 4, '120 cápsulas de aceite de pescado.', 24900);
+
+  b.addMaster({
+    sku: 'PC-WHE',
+    slug: 'proteina-whey',
+    name: 'Proteína Whey',
+    shortDescription: 'Concentrado de suero con 24 g de proteína por porción.',
+    description: 'Proteína Whey. Concentrado de suero de leche con 24 g de proteína por porción, bajo en azúcar y de fácil disolución. Disponible en varios sabores y presentaciones.',
+    categories: ['proteinas'],
+    attributes: { sabor: ['chocolate', 'vainilla', 'fresa'], presentacion: ['1kg', '2kg'] },
+    listCents: (a) => (a.presentacion === '2kg' ? 119900 : 69900),
+    salePercent: 15,
+    hex: 'e5e7eb',
+    mediaAttribute: 'sabor',
+  });
+  b.addMaster({
+    sku: 'PC-VEG',
+    slug: 'proteina-vegana',
+    name: 'Proteína Vegana',
+    shortDescription: 'Mezcla de chícharo y arroz, 22 g de proteína.',
+    description: 'Proteína Vegana. Mezcla de proteína de chícharo y arroz con perfil completo de aminoácidos, sin lácteos ni soya.',
+    categories: ['proteinas'],
+    attributes: { sabor: ['chocolate', 'vainilla'], presentacion: ['900g', '1.8kg'] },
+    listCents: (a) => (a.presentacion === '1.8kg' ? 109900 : 62900),
+    hex: 'e5e7eb',
+    mediaAttribute: 'sabor',
+  });
+  b.addMaster({
+    sku: 'PC-PRE',
+    slug: 'pre-entreno',
+    name: 'Pre-Entreno',
+    shortDescription: 'Energía y enfoque con cafeína y beta-alanina.',
+    description: 'Pre-Entreno. Fórmula con cafeína, beta-alanina y citrulina para energía, enfoque y bombeo muscular.',
+    categories: ['preentrenos'],
+    attributes: { sabor: ['sandia', 'limon', 'frutos-rojos'], presentacion: ['30-porciones', '60-porciones'] },
+    listCents: (a) => (a.presentacion === '60-porciones' ? 89900 : 49900),
+    salePercent: 10,
+    hex: 'e5e7eb',
+    mediaAttribute: 'sabor',
+  });
+  b.addMaster({
+    sku: 'PC-COL',
+    slug: 'colageno-hidrolizado',
+    name: 'Colágeno Hidrolizado',
+    shortDescription: 'Apoyo para articulaciones, piel y cabello.',
+    description: 'Colágeno Hidrolizado. Péptidos de colágeno de alta absorción para articulaciones, piel y cabello.',
+    categories: ['proteinas'],
+    attributes: { sabor: ['neutro', 'limon'], presentacion: ['300g', '500g'] },
+    listCents: (a) => (a.presentacion === '500g' ? 74900 : 49900),
+    hex: 'e5e7eb',
+    mediaAttribute: 'sabor',
+  });
+  b.addMaster({
+    sku: 'PC-BAR',
+    slug: 'barras-de-proteina',
+    name: 'Barras de Proteína',
+    shortDescription: '20 g de proteína y bajo azúcar.',
+    description: 'Barras de Proteína. 20 g de proteína por barra, bajas en azúcar y listas para llevar.',
+    categories: ['barras'],
+    attributes: { sabor: ['chocolate-cacahuate', 'cookies-crema'], presentacion: ['caja-12', 'caja-24'] },
+    listCents: (a) => (a.presentacion === 'caja-24' ? 79900 : 44900),
+    salePercent: 20,
+    hex: 'e5e7eb',
+    mediaAttribute: 'sabor',
+  });
+
+  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+}
+
+// ---------------------------------------------------------------------------
+// d) luna — cremas de cacahuate artesanales (master sabor x tamano)
+// ---------------------------------------------------------------------------
+function buildLuna(): SeedTenantData {
+  const cfg: TenantConfig = {
+    slug: 'luna',
+    name: 'Luna Cremas de Cacahuate',
+    tagline: 'Cremas de cacahuate artesanales',
+    primaryColor: '#92400e',
+    accentColor: '#fbbf24',
+    plpPageSize: 12,
+  };
+  const shell = buildTenantShell(cfg);
+  const b = new TenantSeedBuilder(cfg.slug, 'Luna');
+
+  b.addCategory('clasicas', 'Clásicas', 'Nuestras cremas de siempre.');
+  b.addCategory('sabores', 'Sabores', 'Combinaciones dulces con ingredientes naturales.');
+  b.addCategory('especiales', 'Especiales', 'Ediciones con un toque diferente.');
+
+  const sizes = ['250g', '500g'];
+  const master = (
+    code: string,
+    slug: string,
+    name: string,
+    cat: string,
+    price250: number,
+    flavors: string[],
+    short: string,
+    videoPath?: string
+  ) =>
+    b.addMaster({
+      sku: `LUN-${code}`,
+      slug,
+      name,
+      shortDescription: short,
+      description: `${name}. ${short} Tostamos y molemos el cacahuate en lotes pequeños, sin aceites hidrogenados ni conservadores.`,
+      categories: [cat],
+      attributes: { sabor: flavors, tamano: sizes },
+      listCents: (a) => (a.tamano === '500g' ? Math.round((price250 * 1.75) / 100) * 100 : price250),
+      hex: 'd9b382',
+      mediaAttribute: 'sabor',
+      videoPath,
+    });
+
+  master('CLA', 'crema-cacahuate-clasica', 'Crema de Cacahuate Clásica', 'clasicas', 8900, ['cremosa', 'crujiente'], 'Solo cacahuate y una pizca de sal.', SAMPLE_VIDEO_URL);
+  master('CHO', 'crema-cacahuate-chocolate', 'Crema de Cacahuate con Chocolate', 'sabores', 10900, ['chocolate-oscuro', 'chocolate-blanco'], 'Cacao real mezclado con cacahuate.');
+  master('CAN', 'crema-cacahuate-canela-miel', 'Crema de Cacahuate Canela y Miel', 'sabores', 10500, ['canela-miel', 'vainilla'], 'Dulzor natural con aroma a canela.');
+  master('COC', 'crema-cacahuate-coco', 'Crema de Cacahuate y Coco', 'sabores', 11500, ['coco-tostado', 'coco-chocolate'], 'Coco tostado para una textura única.');
+  master('NAT', 'crema-cacahuate-sin-azucar', 'Crema de Cacahuate Sin Azúcar', 'clasicas', 9500, ['natural', 'sal-de-mar'], 'Sin azúcar añadida.');
+  master('CHI', 'crema-cacahuate-chile', 'Crema de Cacahuate con Chile', 'especiales', 11900, ['chile-limon', 'chipotle'], 'Picosita, para untar o cocinar.');
+
+  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+}
+
+let cache: SeedTenantData[] | null = null;
+
+export function getSeedTenants(): SeedTenantData[] {
+  if (!cache) {
+    cache = [buildProbiosaludable(), buildFitnessQueen(), buildPartnerCo(), buildLuna()];
+  }
+  return cache;
+}
+
+export function getSeedTenantBySlug(slug: string): SeedTenantData | undefined {
+  return getSeedTenants().find((t) => t.tenant.slug === slug);
+}
+
+export function getSeedTenantById(id: string): SeedTenantData | undefined {
+  return getSeedTenants().find((t) => t.tenant.id === id);
+}

@@ -9,6 +9,7 @@
     "build": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "typecheck": "tsc --noEmit",
+    "seed:generate": "tsx scripts/generateSeedSql.ts",
     "preview": "vite preview"
   },
   "dependencies": {

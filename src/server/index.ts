@@ -6,6 +6,7 @@ import * as cartController from './controllers/cart.js';
 import * as checkoutController from './controllers/checkout.js';
 import * as productController from './controllers/product.js';
 import * as searchController from './controllers/search.js';
+import { getPublicTenant } from './controllers/tenant.js';
 import { cacheControl } from './middlewares/cacheControl.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { tenantResolver } from './middlewares/tenantResolver.js';
@@ -27,6 +28,8 @@ export function createApp() {
 
   const apiRouter = Router();
   apiRouter.use(tenantResolver);
+
+  apiRouter.get('/tenant', cacheControl({ maxAgeSeconds: 60 }), getPublicTenant);
 
   // Endpoints equivalentes SFRA — Search
   apiRouter.get(
