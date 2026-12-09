@@ -37,6 +37,7 @@ export interface ProductSwatch {
   selectable: boolean;
   selected: boolean;
   swatchHex?: string | null;
+  swatchImagePath?: string | null;
   swatchImageUrl?: string | null;
   variationId?: string;
 }
@@ -75,6 +76,8 @@ export interface ProductTile {
   /** Ruta cruda en Storage (el cliente la transforma con disImageHelper). */
   imagePath: string | null;
   imageUrl: string;
+  secondaryImagePath?: string | null;
+  secondaryImageUrl?: string | null;
   imageAlt: string;
   categorySlugs: string[];
   price: ProductPrice;

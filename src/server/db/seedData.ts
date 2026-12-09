@@ -6,7 +6,9 @@ import {
 import type {
   Campaign,
   Coupon,
+  PromoBanner,
   Promotion,
+  Review,
   Tenant,
   TenantBankDetails,
   TenantSettings,
@@ -327,6 +329,158 @@ interface TenantConfig {
   notificationEmail: string;
   bankDetails: TenantBankDetails;
   storeAddress: TenantStoreAddress;
+  promoBanners: PromoBanner[];
+}
+
+function buildTenantFaviconDataUri(initial: string, bgColor: string): string {
+  const safeColor = bgColor.replace('#', '%23');
+  const letter = initial.slice(0, 1).toUpperCase();
+  return `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='${safeColor}'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold' font-size='34'%3E${letter}%3C/text%3E%3C/svg%3E`;
+}
+
+function buildSeedReviews(
+  tenantSlug: string,
+  tenantId: string,
+  tenantName: string,
+  catalog: CatalogSnapshot
+): Review[] {
+  const listable = catalog.products.filter((p) => p.type !== 'variation');
+  const firstProduct = listable[0];
+  const secondProduct = listable[1];
+
+  const templates: Array<{
+    key: string;
+    productId: string | null;
+    author: string;
+    rating: number;
+    title: string;
+    comment: string;
+    yes: number;
+    no: number;
+    daysAgo: number;
+  }> = [
+    {
+      key: 'store-1',
+      productId: null,
+      author: 'Sofía Martínez',
+      rating: 5,
+      title: 'Excelente atención y entrega rápida',
+      comment: `Compré en ${tenantName} por WhatsApp y el pedido llegó perfecto el mismo día. Muy buena comunicación.`,
+      yes: 14,
+      no: 1,
+      daysAgo: 3,
+    },
+    {
+      key: 'store-2',
+      productId: null,
+      author: 'Carlos Hernández',
+      rating: 5,
+      title: 'Calidad superior',
+      comment: 'Todo llegó súper bien empacado y tal cual las fotos. Definitivamente volveré a pedir.',
+      yes: 9,
+      no: 0,
+      daysAgo: 7,
+    },
+    {
+      key: 'store-3',
+      productId: null,
+      author: 'Valeria Gómez',
+      rating: 4,
+      title: 'Muy recomendable',
+      comment: 'Me encantó la variedad y el cupón BIENVENIDO10 funcionó al instante en el carrito.',
+      yes: 6,
+      no: 1,
+      daysAgo: 12,
+    },
+    {
+      key: 'store-4',
+      productId: null,
+      author: 'Diego Ramírez',
+      rating: 5,
+      title: 'Recoger en tienda súper práctico',
+      comment: 'Hice el pedido desde mi celular y en menos de una hora ya estaba listo para recoger.',
+      yes: 5,
+      no: 0,
+      daysAgo: 18,
+    },
+    {
+      key: 'store-5',
+      productId: null,
+      author: 'Andrea Torres',
+      rating: 4,
+      title: 'Buena relación calidad-precio',
+      comment: 'Precios justos y muy buena atención por WhatsApp para resolver dudas antes de comprar.',
+      yes: 3,
+      no: 0,
+      daysAgo: 25,
+    },
+  ];
+
+  if (firstProduct) {
+    templates.push(
+      {
+        key: 'prod-1a',
+        productId: firstProduct.id,
+        author: 'Fernanda Ruiz',
+        rating: 5,
+        title: `Amé ${firstProduct.name}`,
+        comment: 'Superó mis expectativas. La calidad es increíble y se nota el cuidado en cada detalle.',
+        yes: 11,
+        no: 0,
+        daysAgo: 2,
+      },
+      {
+        key: 'prod-1b',
+        productId: firstProduct.id,
+        author: 'Mariana Castro',
+        rating: 5,
+        title: 'Mi favorito de la tienda',
+        comment: 'Ya es la segunda vez que lo pido. Muy recomendado.',
+        yes: 7,
+        no: 1,
+        daysAgo: 9,
+      },
+      {
+        key: 'prod-1c',
+        productId: firstProduct.id,
+        author: 'Luis Ortega',
+        rating: 4,
+        title: 'Muy buena compra',
+        comment: 'Cumple totalmente con la descripción y llegó en tiempo.',
+        yes: 4,
+        no: 0,
+        daysAgo: 15,
+      }
+    );
+  }
+
+  if (secondProduct) {
+    templates.push({
+      key: 'prod-2a',
+      productId: secondProduct.id,
+      author: 'Paola Mendoza',
+      rating: 5,
+      title: 'Excelente producto',
+      comment: `${secondProduct.name} llegó impecable, sin duda lo volvería a comprar.`,
+      yes: 8,
+      no: 0,
+      daysAgo: 5,
+    });
+  }
+
+  const now = Date.UTC(2026, 2, 1, 18, 0, 0);
+  return templates.map((t) => ({
+    id: seedUuid(`${tenantSlug}:review:${t.key}`),
+    tenant_id: tenantId,
+    product_id: t.productId,
+    author_name: t.author,
+    rating: t.rating,
+    title: t.title,
+    comment: t.comment,
+    helpful_yes: t.yes,
+    helpful_no: t.no,
+    created_at: new Date(now - t.daysAgo * 86_400_000).toISOString(),
+  }));
 }
 
 function buildTenantShell(cfg: TenantConfig): {
@@ -341,6 +495,7 @@ function buildTenantShell(cfg: TenantConfig): {
   const campaignId = seedUuid(`${cfg.slug}:campaign:bienvenida`);
   const promotionId = seedUuid(`${cfg.slug}:promotion:bienvenido10`);
   const couponId = seedUuid(`${cfg.slug}:coupon:BIENVENIDO10`);
+  const faviconUrl = buildTenantFaviconDataUri(cfg.name, cfg.primaryColor);
 
   return {
     tenant: {
@@ -363,8 +518,10 @@ function buildTenantShell(cfg: TenantConfig): {
         accentColor: cfg.accentColor,
         tagline: cfg.tagline,
         logoPath: null,
-        faviconPath: null,
+        faviconPath: faviconUrl,
       },
+      favicon_url: faviconUrl,
+      promo_banners: cfg.promoBanners,
       whatsapp_phone: cfg.whatsappPhone,
       notification_email: cfg.notificationEmail,
       bank_details: cfg.bankDetails,
@@ -450,6 +607,11 @@ function buildProbiosaludable(): SeedTenantData {
       country: 'México',
       reference: 'Local verde frente al parque, horario 10:00 a 19:00',
     },
+    promoBanners: [
+      { text: '🌱 Alimentos 100% veganos recién horneados cada mañana', link: '/?category=panes' },
+      { text: '⚡ 10% OFF en tu primera compra con el código BIENVENIDO10', link: '/?onSale=true' },
+      { text: '🚚 Envío gratis en CDMX en pedidos desde $499' },
+    ],
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Probiosaludable');
@@ -497,7 +659,12 @@ function buildProbiosaludable(): SeedTenantData {
   std('PRO-QUE-004', 'queso-crema-coco', 'Queso crema de coco', 'quesos-veganos', 'f7f3e8', 10900, 22, 'Untable, suave y ligero.');
   std('PRO-QUE-005', 'mozzarella-anacardo', 'Mozzarella de anacardo', 'quesos-veganos', 'f4efe0', 12500, 16, 'Se derrite y gratina.');
 
-  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+  const catalog = b.snapshot(shell.tenant.id);
+  return {
+    ...shell,
+    catalog,
+    reviews: buildSeedReviews(cfg.slug, shell.tenant.id, cfg.name, catalog),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -527,6 +694,11 @@ function buildFitnessQueen(): SeedTenantData {
       country: 'México',
       reference: 'Showroom planta alta, lunes a sábado 11:00 a 20:00',
     },
+    promoBanners: [
+      { text: '🚚 Envío gratis en todo México desde $699', link: '/?category=sets' },
+      { text: '⚡ 10% OFF adicional con el código BIENVENIDO10', link: '/?onSale=true' },
+      { text: '🔥 Hasta 30% OFF en Sets seleccionados', link: '/?category=sets&onSale=true' },
+    ],
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Fitness Queen MX');
@@ -580,7 +752,12 @@ function buildFitnessQueen(): SeedTenantData {
   master('SET03', 'set-biker', 'Set Biker', 'sets', 119900, ['negro', 'coral', 'azul-marino'], 'Top y biker short a juego.', 30);
   master('SET04', 'set-cruzado', 'Set Cruzado', 'sets', 129900, ['morado', 'negro'], 'Top cruzado con leggings cintura alta.');
 
-  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+  const catalog = b.snapshot(shell.tenant.id);
+  return {
+    ...shell,
+    catalog,
+    reviews: buildSeedReviews(cfg.slug, shell.tenant.id, cfg.name, catalog),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -610,6 +787,10 @@ function buildPartnerCo(): SeedTenantData {
       country: 'México',
       reference: 'Plaza Central Local 8, horario 9:00 a 19:00',
     },
+    promoBanners: [
+      { text: '💪 Suplementos originales con envío el mismo día', link: '/?category=proteinas' },
+      { text: '⚡ Usa el cupón BIENVENIDO10 para 10% OFF en tu pedido', link: '/?onSale=true' },
+    ],
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'PartnerCo');
@@ -713,7 +894,12 @@ function buildPartnerCo(): SeedTenantData {
     mediaAttribute: 'sabor',
   });
 
-  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+  const catalog = b.snapshot(shell.tenant.id);
+  return {
+    ...shell,
+    catalog,
+    reviews: buildSeedReviews(cfg.slug, shell.tenant.id, cfg.name, catalog),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -743,6 +929,10 @@ function buildLuna(): SeedTenantData {
       country: 'México',
       reference: 'Taller Luna, martes a domingo 10:00 a 18:00',
     },
+    promoBanners: [
+      { text: '🥜 Cremas de cacahuate artesanales sin conservadores', link: '/?category=clasicas' },
+      { text: '⚡ 10% OFF con código BIENVENIDO10 en todos los tamaños', link: '/?category=sabores' },
+    ],
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Luna');
@@ -783,7 +973,12 @@ function buildLuna(): SeedTenantData {
   master('NAT', 'crema-cacahuate-sin-azucar', 'Crema de Cacahuate Sin Azúcar', 'clasicas', 9500, ['natural', 'sal-de-mar'], 'Sin azúcar añadida.');
   master('CHI', 'crema-cacahuate-chile', 'Crema de Cacahuate con Chile', 'especiales', 11900, ['chile-limon', 'chipotle'], 'Picosita, para untar o cocinar.');
 
-  return { ...shell, catalog: b.snapshot(shell.tenant.id) };
+  const catalog = b.snapshot(shell.tenant.id);
+  return {
+    ...shell,
+    catalog,
+    reviews: buildSeedReviews(cfg.slug, shell.tenant.id, cfg.name, catalog),
+  };
 }
 
 let cache: SeedTenantData[] | null = null;

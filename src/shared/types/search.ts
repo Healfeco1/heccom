@@ -15,6 +15,7 @@ export interface SearchFilters {
   minPriceCents?: number;
   maxPriceCents?: number;
   inStockOnly?: boolean;
+  onSaleOnly?: boolean;
   productTypes?: ProductType[];
   attributes?: Record<string, string[]>;
 }

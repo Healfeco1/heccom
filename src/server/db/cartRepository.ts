@@ -293,6 +293,10 @@ export async function persistOrder(
   return { ...(insertedOrder as Order), items };
 }
 
+export function getMockOrdersForTenant(tenantId: string): Order[] {
+  return mockOrders.get(tenantId) ?? [];
+}
+
 export function generateOrderNumber(): string {
   const year = new Date().getFullYear();
   const suffix = Math.floor(1000 + Math.random() * 9000);

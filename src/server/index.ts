@@ -5,6 +5,7 @@ import { adminRouter } from './controllers/admin/index.js';
 import * as cartController from './controllers/cart.js';
 import * as checkoutController from './controllers/checkout.js';
 import * as productController from './controllers/product.js';
+import * as reviewsController from './controllers/reviews.js';
 import * as searchController from './controllers/search.js';
 import { getPublicTenant } from './controllers/tenant.js';
 import { cacheControl } from './middlewares/cacheControl.js';
@@ -48,9 +49,18 @@ export function createApp() {
     searchController.suggestions
   );
 
-  // Endpoints equivalentes SFRA — Product (/variation antes de /:slug)
+  // Endpoints equivalentes SFRA — Product (/variation y /:slug/recommendations antes de /:slug)
   apiRouter.get('/product/variation', productController.variation);
+  apiRouter.get(
+    '/product/:slug/recommendations',
+    cacheControl({ maxAgeSeconds: 60 }),
+    productController.recommendations
+  );
   apiRouter.get('/product/:slug', productController.show);
+
+  // Opiniones de clientes (tienda y producto)
+  apiRouter.get('/reviews', cacheControl({ maxAgeSeconds: 30 }), reviewsController.getReviews);
+  apiRouter.post('/reviews/:id/helpful', reviewsController.voteHelpful);
 
   // Endpoints equivalentes SFRA — Cart
   apiRouter.get('/cart', cacheControl({ maxAgeSeconds: 0, isPrivate: true }), cartController.getCart);

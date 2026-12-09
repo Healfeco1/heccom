@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type {
+  PromoBanner,
   TenantPaymentMethodsConfig,
   TenantStoreAddress,
 } from '@shared/types/index';
@@ -33,6 +34,9 @@ export interface PublicTenant {
     tagline?: string | null;
     logoPath?: string | null;
   };
+  faviconUrl: string | null;
+  promoBanners: PromoBanner[];
+  categories: Array<{ id: string; slug: string; name: string }>;
   currency: string;
   locale: string;
   plpPageSize: number;

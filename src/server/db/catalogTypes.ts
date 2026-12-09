@@ -3,6 +3,7 @@ import type {
   Coupon,
   ProductType,
   Promotion,
+  Review,
   Tenant,
   TenantSettings,
 } from '../../shared/types/index.js';
@@ -80,4 +81,5 @@ export interface SeedTenantData {
   campaigns: Campaign[];
   promotions: Promotion[];
   coupons: Coupon[];
+  reviews: Review[];
 }

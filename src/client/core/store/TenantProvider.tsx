@@ -2,8 +2,23 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { apiFetch } from '../apiClient';
 import { TenantContext, type PublicTenant, type TenantState } from './index';
 
+function applyDynamicFavicon(faviconUrl: string | null | undefined): void {
+  if (typeof document === 'undefined' || !faviconUrl) return;
+  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'icon';
+    document.head.appendChild(link);
+  }
+  link.href = faviconUrl;
+}
+
 export function TenantProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<TenantState>({ status: 'loading', tenant: null, error: null });
+  const [state, setState] = useState<TenantState>({
+    status: 'loading',
+    tenant: null,
+    error: null,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -11,6 +26,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       .then(({ tenant }) => {
         if (!tenant) throw new Error('Tienda no encontrada');
         document.title = tenant.name;
+        applyDynamicFavicon(tenant.faviconUrl);
         setState({ status: 'ready', tenant, error: null });
       })
       .catch((error: unknown) => {

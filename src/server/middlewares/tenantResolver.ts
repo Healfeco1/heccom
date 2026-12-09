@@ -44,6 +44,8 @@ function buildDefaultTenantSettings(tenantId: string): TenantSettings {
       faviconPath: null,
       tagline: null,
     },
+    favicon_url: null,
+    promo_banners: [],
     whatsapp_phone: null,
     notification_email: null,
     bank_details: {},

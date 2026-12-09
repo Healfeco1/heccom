@@ -2,6 +2,11 @@ export type TenantRole = 'owner' | 'staff';
 
 export type TenantStatus = 'active' | 'suspended' | 'trial';
 
+export interface PromoBanner {
+  text: string;
+  link?: string;
+}
+
 export interface TenantBranding {
   logoPath?: string | null;
   faviconPath?: string | null;
@@ -42,6 +47,8 @@ export interface TenantSettings {
   currency: string;
   locale: string;
   branding: TenantBranding;
+  favicon_url: string | null;
+  promo_banners: PromoBanner[];
   whatsapp_phone: string | null;
   notification_email: string | null;
   bank_details: TenantBankDetails;

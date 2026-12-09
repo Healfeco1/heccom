@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { productEngine } from '../engines/productEngine.js';
+import { recommendationEngine } from '../engines/recommendationEngine.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import { firstString, parseAttributeSelection } from './queryParsers.js';
 
@@ -63,6 +64,29 @@ export async function variation(req: Request, res: Response, next: NextFunction)
     }
 
     res.json({ product });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/product/:slug/recommendations — Recomendaciones estilo Einstein.
+ */
+export async function recommendations(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { tenantId, ctx } = requireTenant(req);
+    const slug = String(req.params.slug ?? '').toLowerCase();
+
+    const data = await recommendationEngine.getForProductSlug(tenantId, slug, ctx);
+    if (!data) {
+      throw new AppError(404, 'PRODUCT_NOT_FOUND', 'El producto no existe o no está disponible');
+    }
+
+    res.json(data);
   } catch (error) {
     next(error);
   }

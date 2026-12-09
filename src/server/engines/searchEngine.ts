@@ -71,6 +71,7 @@ interface Candidate {
   variants: CatalogProduct[];
   categoryIds: Set<string>;
   priceCents: number;
+  onSale: boolean;
   inStock: boolean;
   nameNorm: string;
   skuNorm: string;
@@ -101,11 +102,17 @@ function getCandidates(index: CatalogIndex, scope: Scope): Candidate[] {
     const categoryNames = [...categoryIds].map((id) => index.categoriesById.get(id)?.name ?? '');
     const attributeValues = variants.flatMap((v) => Object.values(v.variationAttributes));
 
+    const pricing = pricingEngine.resolveProductPricing(index, product);
+    const onSale =
+      pricing.saleCents !== null &&
+      (pricing.listCents === null || pricing.saleCents < pricing.listCents);
+
     candidates.push({
       product,
       variants,
       categoryIds,
-      priceCents: pricingEngine.resolveProductPricing(index, product).effectiveCents,
+      priceCents: pricing.effectiveCents,
+      onSale,
       inStock: inventoryEngine.getProductInventory(index, product).inStock,
       nameNorm: normalizeText(product.name),
       skuNorm: normalizeText(product.sku),
@@ -151,6 +158,7 @@ function matchesFilters(
   if (typeof filters.minPriceCents === 'number' && candidate.priceCents < filters.minPriceCents) return false;
   if (typeof filters.maxPriceCents === 'number' && candidate.priceCents > filters.maxPriceCents) return false;
   if (filters.inStockOnly && !candidate.inStock) return false;
+  if (filters.onSaleOnly && !candidate.onSale) return false;
 
   // Atributos (equivalente a `variation_attributes @> {...}` sobre alguna variante):
   // OR dentro de un mismo atributo, AND entre atributos, resueltos sobre la MISMA variante.

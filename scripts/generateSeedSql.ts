@@ -36,7 +36,7 @@ const out: string[] = [
   '',
 ];
 
-for (const { tenant, settings, catalog, campaigns, promotions, coupons } of getSeedTenants()) {
+for (const { tenant, settings, catalog, campaigns, promotions, coupons, reviews } of getSeedTenants()) {
   out.push(`-- ---------------------------------------------------------------------------`);
   out.push(`-- Tenant: ${tenant.slug}`);
   out.push(`-- ---------------------------------------------------------------------------`);
@@ -55,12 +55,14 @@ for (const { tenant, settings, catalog, campaigns, promotions, coupons } of getS
       'tenant_settings',
       [
         'id', 'tenant_id', 'plp_page_size', 'currency', 'locale', 'branding',
-        'whatsapp_phone', 'notification_email', 'bank_details', 'store_address',
-        'delivery_enabled', 'pickup_enabled', 'payment_methods',
+        'favicon_url', 'promo_banners', 'whatsapp_phone', 'notification_email',
+        'bank_details', 'store_address', 'delivery_enabled', 'pickup_enabled',
+        'payment_methods',
       ],
       [[
         q(settings.id), q(tenant.id), String(settings.plp_page_size), q(settings.currency),
-        q(settings.locale), json(settings.branding), q(settings.whatsapp_phone),
+        q(settings.locale), json(settings.branding), q(settings.favicon_url),
+        json(settings.promo_banners), q(settings.whatsapp_phone),
         q(settings.notification_email), json(settings.bank_details), json(settings.store_address),
         String(settings.delivery_enabled), String(settings.pickup_enabled),
         json(settings.payment_methods),
@@ -217,6 +219,21 @@ for (const { tenant, settings, catalog, campaigns, promotions, coupons } of getS
         q(c.id), q(tenant.id), q(c.promotion_id), q(c.code),
         c.max_redemptions === null ? 'NULL' : String(c.max_redemptions),
         String(c.redemptions_count), String(c.is_active), q(c.starts_at), q(c.ends_at),
+      ]),
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'reviews',
+      [
+        'id', 'tenant_id', 'product_id', 'author_name', 'rating', 'title',
+        'comment', 'helpful_yes', 'helpful_no', 'created_at',
+      ],
+      reviews.map((r) => [
+        q(r.id), q(tenant.id), q(r.product_id), q(r.author_name), String(r.rating),
+        q(r.title), q(r.comment), String(r.helpful_yes), String(r.helpful_no), q(r.created_at),
       ]),
       '(id)'
     )

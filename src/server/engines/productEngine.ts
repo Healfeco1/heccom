@@ -5,6 +5,7 @@ import {
   getColorHex,
   sortAttributeNames,
 } from '../../shared/helpers/attributeDisplay.js';
+import { getDisImageUrl } from '../../shared/helpers/disImageHelper.js';
 import type {
   ProductAttributeGroup,
   ProductFull,
@@ -40,6 +41,11 @@ export class ProductEngine {
   public buildTile(index: CatalogIndex, product: CatalogProduct, ctx: ProductContext = {}): ProductTile {
     const pricing = pricingEngine.resolveProductPricing(index, product);
     const inventory = inventoryEngine.getProductInventory(index, product);
+    const productMedia = (index.mediaByProduct.get(product.id) ?? []).filter(
+      (m) => m.type === 'image'
+    );
+    const secondaryImagePath =
+      productMedia.find((m) => m.path !== product.primaryImagePath)?.path ?? null;
 
     return buildProductTileModel(
       {
@@ -51,6 +57,7 @@ export class ProductEngine {
         product_type: product.type,
         brand: product.brand,
         primary_image_path: product.primaryImagePath,
+        secondary_image_path: secondaryImagePath,
         category_slugs: this.categorySlugsOf(index, product.id),
         price_from: pricing.priceFrom,
         list_price_cents: pricing.listCents,
@@ -274,21 +281,33 @@ export class ProductEngine {
   }
 
   private tileSwatches(index: CatalogIndex, master: CatalogProduct): ProductSwatch[] {
-    const colors = Array.from(
-      new Set(
-        getOnlineVariants(index, master)
-          .map((v) => v.variationAttributes.color)
-          .filter(Boolean)
-      )
+    const variants = getOnlineVariants(index, master);
+    const mediaList = (index.mediaByProduct.get(master.id) ?? []).filter(
+      (m) => m.type === 'image'
     );
-    return colors.map((value) => ({
-      attributeName: 'color',
-      value,
-      label: formatAttributeValue('color', value),
-      selectable: true,
-      selected: false,
-      swatchHex: getColorHex(value),
-    }));
+    const colors = Array.from(
+      new Set(variants.map((v) => v.variationAttributes.color).filter(Boolean))
+    );
+
+    return colors.map((value) => {
+      const matchingVariant = variants.find((v) => v.variationAttributes.color === value);
+      const matchingMedia = mediaList.find(
+        (m) => m.variationFilter.color === value || m.swatchValue === value
+      );
+      const imagePath = matchingMedia?.path ?? matchingVariant?.primaryImagePath ?? null;
+
+      return {
+        attributeName: 'color',
+        value,
+        label: formatAttributeValue('color', value),
+        selectable: true,
+        selected: false,
+        swatchHex: getColorHex(value),
+        swatchImagePath: imagePath,
+        swatchImageUrl: imagePath ? getDisImageUrl(imagePath, 'plp') : null,
+        variationId: matchingVariant?.id,
+      };
+    });
   }
 }
 

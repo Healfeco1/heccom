@@ -40,6 +40,14 @@ export function parseAttributeSelection(query: Record<string, unknown>): Record<
   return selection;
 }
 
+function parseOptionalPriceCents(raw: unknown): number | undefined {
+  const value = firstString(raw);
+  if (!value?.trim()) return undefined;
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Math.round(parsed * 100);
+}
+
 export function parseSearchFilters(query: Record<string, unknown>): SearchFilters {
   const filters: SearchFilters = {};
   const category = firstString(query.category)?.trim().toLowerCase();
@@ -48,12 +56,13 @@ export function parseSearchFilters(query: Record<string, unknown>): SearchFilter
   const brand = firstString(query.brand)?.trim();
   if (brand) filters.brand = brand;
 
-  const min = parseOptionalInt(query.minPrice);
-  const max = parseOptionalInt(query.maxPrice);
+  const min = parseOptionalPriceCents(query.minPrice);
+  const max = parseOptionalPriceCents(query.maxPrice);
   if (min !== undefined) filters.minPriceCents = min;
   if (max !== undefined) filters.maxPriceCents = max;
 
   if (firstString(query.inStock) === 'true') filters.inStockOnly = true;
+  if (firstString(query.onSale) === 'true') filters.onSaleOnly = true;
 
   const attributes = parseAttributeFilters(query);
   if (Object.keys(attributes).length > 0) filters.attributes = attributes;

@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getDisImageUrl } from '@shared/helpers/disImageHelper';
 import type { CartViewModel, MiniCartViewModel, ProductFull } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
-import { useCart } from '../../core/store';
+import { useCart, useTenant } from '../../core/store';
 import { ProductGallery } from './ProductGallery';
 import { ProductVideo } from './ProductVideo';
+import { recordRecentlyViewed } from './recentlyViewed';
 import { VariantSelector } from './VariantSelector';
+
+const ProductRecommendations = lazy(() => import('./ProductRecommendations'));
+const ReviewsSection = lazy(() => import('../reviews/ReviewsSection'));
 
 function attrParams(selection: Record<string, string>): URLSearchParams {
   const params = new URLSearchParams();
@@ -32,9 +36,44 @@ export function PdpPage() {
   const [addError, setAddError] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [belowFoldVisible, setBelowFoldVisible] = useState(false);
+  const belowFoldRef = useRef<HTMLDivElement>(null);
+  const { tenant } = useTenant();
   const { syncCartCount, openMiniCart } = useCart();
   const initialParams = useRef(searchParams);
   const requestId = useRef(0);
+
+  // Registrar producto en Recientemente Vistos (localStorage por tenant_id)
+  useEffect(() => {
+    if (tenant?.id && product) {
+      recordRecentlyViewed(tenant.id, product);
+    }
+  }, [tenant?.id, product?.id]);
+
+  // Cargar recomendaciones y reseñas solo cuando el usuario hace scroll hacia la zona inferior
+  useEffect(() => {
+    setBelowFoldVisible(false);
+  }, [slug]);
+
+  useEffect(() => {
+    const node = belowFoldRef.current;
+    if (!node || belowFoldVisible) return;
+    if (!('IntersectionObserver' in window)) {
+      setBelowFoldVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setBelowFoldVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '250px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [belowFoldVisible, product?.id]);
 
   // Carga inicial (y al cambiar de producto); respeta ?attr_* de la URL.
   useEffect(() => {
@@ -257,10 +296,32 @@ export function PdpPage() {
           {product.description && (
             <div className="border-t border-gray-100 pt-5">
               <h2 className="mb-2 text-sm font-semibold text-gray-900">Descripción</h2>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-gray-600">{product.description}</p>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-gray-600">
+                {product.description}
+              </p>
             </div>
           )}
         </div>
+      </div>
+
+      {/* Zona inferior cargada bajo demanda (Recomendaciones estilo Einstein + Opiniones) */}
+      <div ref={belowFoldRef} className="space-y-10 pt-4">
+        {belowFoldVisible && (
+          <Suspense fallback={null}>
+            {tenant?.id && (
+              <ProductRecommendations
+                tenantId={tenant.id}
+                productId={product.id}
+                slug={product.slug}
+              />
+            )}
+            <ReviewsSection
+              productId={product.id}
+              productSlug={product.slug}
+              title="Opiniones sobre este producto"
+            />
+          </Suspense>
+        )}
       </div>
     </article>
   );

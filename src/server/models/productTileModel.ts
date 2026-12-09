@@ -16,6 +16,7 @@ export interface ProductTileSourceRow {
   product_type: ProductType;
   brand: string | null;
   primary_image_path?: string | null;
+  secondary_image_path?: string | null;
   category_slugs?: string[];
   price_from?: boolean;
   list_price_cents?: number | null;
@@ -99,6 +100,10 @@ export function buildProductTileModel(
     brand: row.brand,
     imagePath: row.primary_image_path ?? null,
     imageUrl: getDisImageUrl(row.primary_image_path, 'plp'),
+    secondaryImagePath: row.secondary_image_path ?? null,
+    secondaryImageUrl: row.secondary_image_path
+      ? getDisImageUrl(row.secondary_image_path, 'plp')
+      : null,
     imageAlt: row.name,
     categorySlugs: row.category_slugs ?? [],
     priceFrom: row.price_from ?? false,
