@@ -75,16 +75,20 @@ export function SearchBar() {
           placeholder="Buscar productos..."
           aria-label="Buscar productos"
           autoComplete="off"
-          className="w-full rounded-full border border-gray-300 bg-gray-50 px-4 py-2 text-sm outline-none focus:border-gray-500 focus:bg-white"
+          className="w-full rounded-full border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-neutral-500 focus:bg-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder:text-neutral-500 dark:focus:border-neutral-500 dark:focus:bg-neutral-900"
         />
       </form>
 
       {open && value.trim().length >= MIN_CHARS && (
-        <div className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
-          {loading && !result && <p className="p-3 text-sm text-gray-500">Buscando...</p>}
+        <div className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg dark:border-neutral-800 dark:bg-neutral-900">
+          {loading && !result && (
+            <p className="p-3 text-sm text-neutral-500 dark:text-neutral-400">Buscando...</p>
+          )}
 
           {result && result.products.length === 0 && (
-            <p className="p-3 text-sm text-gray-500">Sin resultados para "{result.query}"</p>
+            <p className="p-3 text-sm text-neutral-500 dark:text-neutral-400">
+              Sin resultados para "{result.query}"
+            </p>
           )}
 
           {result && result.products.length > 0 && (
@@ -94,7 +98,7 @@ export function SearchBar() {
                   <Link
                     to={`/p/${product.slug}`}
                     onClick={() => setOpen(false)}
-                    className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50"
+                    className="flex items-center gap-3 px-3 py-2 hover:bg-neutral-50 dark:hover:bg-neutral-800"
                   >
                     <img
                       src={product.thumbUrl}
@@ -103,18 +107,22 @@ export function SearchBar() {
                       height={150}
                       loading="lazy"
                       decoding="async"
-                      className="h-10 w-10 flex-none rounded-md bg-gray-100 object-cover"
+                      className="h-10 w-10 flex-none rounded-md bg-neutral-100 object-cover dark:bg-neutral-800"
                     />
-                    <span className="min-w-0 flex-1 truncate text-sm text-gray-900">{product.name}</span>
-                    <span className="flex-none text-xs font-medium text-gray-600">{product.formattedPrice}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-neutral-900 dark:text-neutral-100">
+                      {product.name}
+                    </span>
+                    <span className="flex-none text-xs font-medium text-neutral-600 dark:text-neutral-400">
+                      {product.formattedPrice}
+                    </span>
                   </Link>
                 </li>
               ))}
-              <li className="border-t border-gray-100">
+              <li className="border-t border-neutral-100 dark:border-neutral-800">
                 <Link
                   to={`/search?q=${encodeURIComponent(result.query)}`}
                   onClick={() => setOpen(false)}
-                  className="block px-3 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  className="block px-3 py-2 text-center text-sm font-medium text-neutral-700 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800"
                 >
                   Ver los {result.totalMatches} resultados
                 </Link>

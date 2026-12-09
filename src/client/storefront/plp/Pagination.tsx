@@ -26,14 +26,14 @@ export function Pagination({ page, totalPages, onChange }: PaginationProps) {
         type="button"
         disabled={page <= 1}
         onClick={() => onChange(page - 1)}
-        className={`${base} border-gray-300 text-gray-700 disabled:opacity-40`}
+        className={`${base} border-neutral-300 text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900`}
       >
         Anterior
       </button>
 
       {buildPages(page, totalPages).map((item, i) =>
         item === 'gap' ? (
-          <span key={`gap-${i}`} className="px-1 text-gray-400">
+          <span key={`gap-${i}`} className="px-1 text-neutral-400">
             …
           </span>
         ) : (
@@ -44,8 +44,8 @@ export function Pagination({ page, totalPages, onChange }: PaginationProps) {
             onClick={() => onChange(item)}
             className={`${base} ${
               item === page
-                ? 'border-gray-900 bg-gray-900 text-white'
-                : 'border-gray-300 text-gray-700 hover:bg-gray-50'
+                ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
+                : 'border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900'
             }`}
           >
             {item}
@@ -57,7 +57,7 @@ export function Pagination({ page, totalPages, onChange }: PaginationProps) {
         type="button"
         disabled={page >= totalPages}
         onClick={() => onChange(page + 1)}
-        className={`${base} border-gray-300 text-gray-700 disabled:opacity-40`}
+        className={`${base} border-neutral-300 text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900`}
       >
         Siguiente
       </button>

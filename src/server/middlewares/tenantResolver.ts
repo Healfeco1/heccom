@@ -1,8 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
-import type {
-  ResolvedTenantContext,
-  Tenant,
-  TenantSettings,
+import {
+  DEFAULT_FOOTER_CONFIG,
+  DEFAULT_STOREFRONT_FEATURES,
+  type ResolvedTenantContext,
+  type Tenant,
+  type TenantSettings,
 } from '../../shared/types/index.js';
 import { isMockDataMode } from '../db/runtimeMode.js';
 import { getSeedTenantBySlug } from '../db/seedData.js';
@@ -46,6 +48,10 @@ function buildDefaultTenantSettings(tenantId: string): TenantSettings {
     },
     favicon_url: null,
     promo_banners: [],
+    storefront_features: { ...DEFAULT_STOREFRONT_FEATURES },
+    min_order_qty: 1,
+    max_order_qty: 10,
+    footer_config: { ...DEFAULT_FOOTER_CONFIG },
     whatsapp_phone: null,
     notification_email: null,
     bank_details: {},

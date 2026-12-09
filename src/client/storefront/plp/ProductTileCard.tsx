@@ -4,6 +4,7 @@ import { getDisImageProps } from '@shared/helpers/disImageHelper';
 import type { ProductTile } from '@shared/types/index';
 
 export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; eager?: boolean }) {
+  const [hoveredSwatchValue, setHoveredSwatchValue] = useState<string | null>(null);
   const [hoveredSwatchPath, setHoveredSwatchPath] = useState<string | null>(null);
 
   const primaryPath = hoveredSwatchPath ?? tile.imagePath;
@@ -19,12 +20,17 @@ export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; ea
   const visibleSwatches = tile.swatches.slice(0, 5);
   const extraSwatches = tile.swatches.length - visibleSwatches.length;
 
+  const clearSwatchHover = () => {
+    setHoveredSwatchValue(null);
+    setHoveredSwatchPath(null);
+  };
+
   return (
     <article className="group flex flex-col">
-      <Link
-        to={`/p/${tile.slug}`}
-        className="relative block overflow-hidden rounded-xl bg-gray-100"
-      >
+        <Link
+          to={`/p/${tile.slug}`}
+          className="relative block overflow-hidden rounded-xl bg-neutral-100 dark:bg-neutral-900"
+        >
         <img
           {...primaryImage}
           height={primaryImage.width}
@@ -54,8 +60,8 @@ export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; ea
         )}
       </Link>
 
-      <div className="mt-3 flex flex-1 flex-col gap-1">
-        <h3 className="line-clamp-2 text-sm font-medium text-gray-900">
+      <div className="mt-3 flex flex-1 flex-col gap-1.5">
+        <h3 className="line-clamp-2 text-sm font-medium text-neutral-900 dark:text-neutral-100">
           <Link to={`/p/${tile.slug}`} className="hover:underline">
             {tile.name}
           </Link>
@@ -64,43 +70,72 @@ export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; ea
         {visibleSwatches.length > 0 && (
           <div
             className="flex items-center gap-1.5 py-0.5"
-            aria-label="Colores disponibles"
-            onMouseLeave={() => setHoveredSwatchPath(null)}
+            aria-label="Variantes disponibles"
+            onMouseLeave={clearSwatchHover}
           >
-            {visibleSwatches.map((swatch) => (
-              <Link
-                key={swatch.value}
-                to={`/p/${tile.slug}?attr_${swatch.attributeName}=${swatch.value}`}
-                title={swatch.label}
-                aria-label={`Ver ${tile.name} en ${swatch.label}`}
-                onMouseEnter={() => {
-                  if (swatch.swatchImagePath) {
-                    setHoveredSwatchPath(swatch.swatchImagePath);
+            {visibleSwatches.map((swatch) => {
+              const imageSource = swatch.swatchImagePath ?? swatch.swatchImageUrl ?? null;
+              const thumbProps = imageSource
+                ? getDisImageProps(imageSource, 'thumb', swatch.label)
+                : null;
+              const isHighlighted = swatch.selected || hoveredSwatchValue === swatch.value;
+
+              const handleEnter = () => {
+                setHoveredSwatchValue(swatch.value);
+                if (imageSource) {
+                  setHoveredSwatchPath(imageSource);
+                }
+              };
+
+              return (
+                <Link
+                  key={swatch.value}
+                  to={`/p/${tile.slug}?${swatch.attributeName}=${encodeURIComponent(swatch.value)}`}
+                  title={swatch.label}
+                  aria-label={`Ver ${tile.name} en ${swatch.label}`}
+                  onMouseEnter={handleEnter}
+                  onFocus={handleEnter}
+                  onBlur={clearSwatchHover}
+                  className={`swatch-circle relative block h-8 w-8 flex-none overflow-hidden rounded-full border border-white/20 shadow-sm transition hover:scale-105 hover:ring-2 hover:ring-white ${
+                    isHighlighted ? 'ring-2 ring-white ring-offset-1 ring-offset-gray-900/20' : ''
+                  }`}
+                  style={
+                    !thumbProps ? { backgroundColor: swatch.swatchHex ?? '#d1d5db' } : undefined
                   }
-                }}
-                onFocus={() => {
-                  if (swatch.swatchImagePath) {
-                    setHoveredSwatchPath(swatch.swatchImagePath);
-                  }
-                }}
-                onBlur={() => setHoveredSwatchPath(null)}
-                className="h-4 w-4 rounded-full border border-gray-300 transition hover:scale-110 hover:ring-2 hover:ring-gray-900 hover:ring-offset-1"
-                style={{ backgroundColor: swatch.swatchHex ?? '#d1d5db' }}
-              />
-            ))}
-            {extraSwatches > 0 && <span className="text-xs text-gray-500">+{extraSwatches}</span>}
+                >
+                  {thumbProps && (
+                    <img
+                      {...thumbProps}
+                      height={thumbProps.width}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                </Link>
+              );
+            })}
+            {extraSwatches > 0 && (
+              <span className="pl-0.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                +{extraSwatches}
+              </span>
+            )}
           </div>
         )}
 
         <p className="mt-auto flex flex-wrap items-baseline gap-x-2 pt-1">
-          {tile.priceFrom && <span className="text-xs text-gray-500">Desde</span>}
+          {tile.priceFrom && <span className="text-xs text-neutral-500 dark:text-neutral-400">Desde</span>}
           <span
-            className={`text-base font-semibold ${tile.price.onSale ? 'text-red-600' : 'text-gray-900'}`}
+            className={`text-base font-semibold ${
+              tile.price.onSale
+                ? 'text-red-600 dark:text-red-400'
+                : 'text-neutral-900 dark:text-neutral-100'
+            }`}
           >
             {tile.price.formattedEffectivePrice}
           </span>
           {tile.price.onSale && tile.price.formattedListPrice && (
-            <s className="text-sm text-gray-400">{tile.price.formattedListPrice}</s>
+            <s className="text-sm text-neutral-400 dark:text-neutral-500">
+              {tile.price.formattedListPrice}
+            </s>
           )}
         </p>
       </div>

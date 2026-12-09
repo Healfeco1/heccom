@@ -3,16 +3,18 @@ import {
   COLOR_HEX,
   formatAttributeValue,
 } from '../../shared/helpers/attributeDisplay.js';
-import type {
-  Campaign,
-  Coupon,
-  PromoBanner,
-  Promotion,
-  Review,
-  Tenant,
-  TenantBankDetails,
-  TenantSettings,
-  TenantStoreAddress,
+import {
+  DEFAULT_STOREFRONT_FEATURES,
+  type Campaign,
+  type Coupon,
+  type PromoBanner,
+  type Promotion,
+  type Review,
+  type Tenant,
+  type TenantBankDetails,
+  type TenantFooterConfig,
+  type TenantSettings,
+  type TenantStoreAddress,
 } from '../../shared/types/index.js';
 import type {
   CatalogCategory,
@@ -114,6 +116,8 @@ interface MasterSpec {
   hex: string;
   mediaAttribute?: string;
   imagesPerValue?: number;
+  mediaByValue?: Record<string, string>;
+  secondaryImagePath?: string;
   videoPath?: string;
 }
 
@@ -229,21 +233,55 @@ class TenantSeedBuilder {
     const mediaPathsByValue = new Map<string, string>();
     let firstPath: string | null = null;
     let sort = 0;
-    for (const value of mediaValues) {
-      for (let i = 1; i <= imagesPerValue; i += 1) {
-        const valueLabel = value && mediaAttr ? ` ${formatAttributeValue(mediaAttr, value)}` : '';
-        const path = `mock:${hexFor(value)}|${spec.name}${valueLabel} ${i}`;
-        if (!firstPath) firstPath = path;
-        if (value && !mediaPathsByValue.has(value)) mediaPathsByValue.set(value, path);
+
+    if (spec.mediaByValue && mediaAttr) {
+      mediaValues.forEach((value, idx) => {
+        if (!value) return;
+        const customPath = spec.mediaByValue![value];
+        if (!customPath) return;
+        const valueLabel = ` ${formatAttributeValue(mediaAttr, value)}`;
+        if (!firstPath) firstPath = customPath;
+        mediaPathsByValue.set(value, customPath);
         this.pushMedia(
           masterId,
-          path,
+          customPath,
           `${spec.name}${valueLabel}`,
           sort,
-          value && mediaAttr ? { [mediaAttr]: value } : {},
+          { [mediaAttr]: value },
           value
         );
         sort += 1;
+
+        // Colocar secondaryImagePath justo después de la foto principal para el hover del PLP
+        if (idx === 0 && spec.secondaryImagePath) {
+          this.pushMedia(
+            masterId,
+            spec.secondaryImagePath,
+            `${spec.name} — todos los colores`,
+            sort,
+            {},
+            null
+          );
+          sort += 1;
+        }
+      });
+    } else {
+      for (const value of mediaValues) {
+        for (let i = 1; i <= imagesPerValue; i += 1) {
+          const valueLabel = value && mediaAttr ? ` ${formatAttributeValue(mediaAttr, value)}` : '';
+          const path = `mock:${hexFor(value)}|${spec.name}${valueLabel} ${i}`;
+          if (!firstPath) firstPath = path;
+          if (value && !mediaPathsByValue.has(value)) mediaPathsByValue.set(value, path);
+          this.pushMedia(
+            masterId,
+            path,
+            `${spec.name}${valueLabel}`,
+            sort,
+            value && mediaAttr ? { [mediaAttr]: value } : {},
+            value
+          );
+          sort += 1;
+        }
       }
     }
 
@@ -325,11 +363,14 @@ interface TenantConfig {
   primaryColor: string;
   accentColor: string;
   plpPageSize: number;
+  logoUrl?: string;
+  faviconUrl?: string;
   whatsappPhone: string;
   notificationEmail: string;
   bankDetails: TenantBankDetails;
   storeAddress: TenantStoreAddress;
   promoBanners: PromoBanner[];
+  footerConfig: TenantFooterConfig;
 }
 
 function buildTenantFaviconDataUri(initial: string, bgColor: string): string {
@@ -495,7 +536,8 @@ function buildTenantShell(cfg: TenantConfig): {
   const campaignId = seedUuid(`${cfg.slug}:campaign:bienvenida`);
   const promotionId = seedUuid(`${cfg.slug}:promotion:bienvenido10`);
   const couponId = seedUuid(`${cfg.slug}:coupon:BIENVENIDO10`);
-  const faviconUrl = buildTenantFaviconDataUri(cfg.name, cfg.primaryColor);
+  const faviconUrl = cfg.faviconUrl ?? buildTenantFaviconDataUri(cfg.name, cfg.primaryColor);
+  const logoPath = cfg.logoUrl ?? null;
 
   return {
     tenant: {
@@ -517,11 +559,15 @@ function buildTenantShell(cfg: TenantConfig): {
         primaryColor: cfg.primaryColor,
         accentColor: cfg.accentColor,
         tagline: cfg.tagline,
-        logoPath: null,
+        logoPath,
         faviconPath: faviconUrl,
       },
       favicon_url: faviconUrl,
       promo_banners: cfg.promoBanners,
+      storefront_features: { ...DEFAULT_STOREFRONT_FEATURES },
+      min_order_qty: 1,
+      max_order_qty: 10,
+      footer_config: cfg.footerConfig,
       whatsapp_phone: cfg.whatsappPhone,
       notification_email: cfg.notificationEmail,
       bank_details: cfg.bankDetails,
@@ -612,6 +658,14 @@ function buildProbiosaludable(): SeedTenantData {
       { text: '⚡ 10% OFF en tu primera compra con el código BIENVENIDO10', link: '/?onSale=true' },
       { text: '🚚 Envío gratis en CDMX en pedidos desde $499' },
     ],
+    footerConfig: {
+      contact_email: 'hola@probiosaludable.mx',
+      business_hours: ['Lunes a viernes: 10:00 a 19:00', 'Sábados: 10:00 a 16:00'],
+      social_links: {
+        instagram: 'https://instagram.com/probiosaludable',
+        facebook: 'https://facebook.com/probiosaludable',
+      },
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Probiosaludable');
@@ -675,10 +729,12 @@ function buildFitnessQueen(): SeedTenantData {
     slug: 'fitnessqueenmx',
     name: 'Fitness Queen MX',
     tagline: 'Ropa deportiva que te acompaña en cada rutina',
-    primaryColor: '#be185d',
-    accentColor: '#111827',
+    primaryColor: '#EC4899',
+    accentColor: '#7FE5DE',
     plpPageSize: 12,
-    whatsappPhone: '5213312345602',
+    logoUrl: '/demo/fitnessqueenmx/logo.png',
+    faviconUrl: '/demo/fitnessqueenmx/logo.png',
+    whatsappPhone: '523191004119',
     notificationEmail: 'ventas@fitnessqueenmx.heccom.mx',
     bankDetails: {
       bankName: 'Santander México',
@@ -699,6 +755,15 @@ function buildFitnessQueen(): SeedTenantData {
       { text: '⚡ 10% OFF adicional con el código BIENVENIDO10', link: '/?onSale=true' },
       { text: '🔥 Hasta 30% OFF en Sets seleccionados', link: '/?category=sets&onSale=true' },
     ],
+    footerConfig: {
+      contact_email: 'contacto@fitnessqueenmx.com',
+      business_hours: ['Lunes a viernes: 10:00 a 20:00', 'Sábados: 11:00 a 18:00'],
+      social_links: {
+        instagram: 'https://instagram.com/fitnessqueenmx',
+        facebook: 'https://facebook.com/fitnessqueenmx',
+        tiktok: 'https://tiktok.com/@fitnessqueenmx',
+      },
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Fitness Queen MX');
@@ -734,6 +799,29 @@ function buildFitnessQueen(): SeedTenantData {
       imagesPerValue: 2,
       videoPath,
     });
+
+  // Producto destacado con fotos reales y variantes de color (Negro, Amarillo, Blanco)
+  b.addMaster({
+    sku: 'FQ-SET-TENIS',
+    slug: 'set-deportivo-falda-plisada-top',
+    name: 'Set Deportivo Falda Plisada + Top',
+    shortDescription: 'Falda plisada con short interior y top espalda abierta con soporte medio.',
+    description:
+      'Set Deportivo Falda Plisada + Top de dos piezas. Tela ultra suave de secado rápido y compresión cómoda, ideal para tenis, pádel, gym o look athleisure. Disponible en Negro, Amarillo y Blanco.',
+    categories: ['sets'],
+    attributes: { color: ['negro', 'amarillo', 'blanco'], talla: tallas },
+    listCents: 129900,
+    salePercent: 15,
+    hex: '111827',
+    mediaAttribute: 'color',
+    mediaByValue: {
+      negro: '/demo/fitnessqueenmx/set-tenis-negro.jpg',
+      amarillo: '/demo/fitnessqueenmx/set-tenis-amarillo.jpg',
+      blanco: '/demo/fitnessqueenmx/set-tenis-blanco.jpg',
+    },
+    secondaryImagePath: '/demo/fitnessqueenmx/set-tenis-todos.jpg',
+    videoPath: SAMPLE_VIDEO_URL,
+  });
 
   master('LEG01', 'leggings-seamless-push-up', 'Leggings Seamless Push-Up', 'leggings', 89900, ['negro', 'vino', 'azul-marino'], 'Sin costuras con efecto realce.', 20, SAMPLE_VIDEO_URL);
   master('LEG02', 'leggings-cintura-alta', 'Leggings Cintura Alta', 'leggings', 79900, ['negro', 'gris', 'morado'], 'Cintura alta con control de abdomen.');
@@ -791,6 +879,14 @@ function buildPartnerCo(): SeedTenantData {
       { text: '💪 Suplementos originales con envío el mismo día', link: '/?category=proteinas' },
       { text: '⚡ Usa el cupón BIENVENIDO10 para 10% OFF en tu pedido', link: '/?onSale=true' },
     ],
+    footerConfig: {
+      contact_email: 'soporte@partnerco.mx',
+      business_hours: ['Lunes a viernes: 9:00 a 19:00', 'Sábados: 9:00 a 14:00'],
+      social_links: {
+        instagram: 'https://instagram.com/partnercomx',
+        facebook: 'https://facebook.com/partnercomx',
+      },
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'PartnerCo');
@@ -933,6 +1029,14 @@ function buildLuna(): SeedTenantData {
       { text: '🥜 Cremas de cacahuate artesanales sin conservadores', link: '/?category=clasicas' },
       { text: '⚡ 10% OFF con código BIENVENIDO10 en todos los tamaños', link: '/?category=sabores' },
     ],
+    footerConfig: {
+      contact_email: 'hola@lunacremas.mx',
+      business_hours: ['Martes a sábado: 10:00 a 18:00', 'Domingos: 10:00 a 15:00'],
+      social_links: {
+        instagram: 'https://instagram.com/lunacremas',
+        tiktok: 'https://tiktok.com/@lunacremas',
+      },
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Luna');

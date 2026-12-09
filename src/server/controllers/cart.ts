@@ -48,6 +48,7 @@ export async function getCart(
     const viewModel = await buildCartViewModel(cart, index, {
       currency: settings.currency,
       locale: settings.locale,
+      maxOrderQty: settings.max_order_qty,
     });
     res.json({ cart: viewModel });
   } catch (error) {
@@ -73,6 +74,7 @@ export async function getMiniCart(
     const fullCart = await buildCartViewModel(cart, index, {
       currency: settings.currency,
       locale: settings.locale,
+      maxOrderQty: settings.max_order_qty,
     });
     res.json({ miniCart: buildMiniCartViewModel(fullCart) });
   } catch (error) {
@@ -119,9 +121,28 @@ export async function addItem(
       );
     }
 
+    const minOrderQty = Math.max(1, settings.min_order_qty ?? 1);
+    const maxOrderQty = Math.max(minOrderQty, settings.max_order_qty ?? 10);
+
     const existingQty =
       cart.items.find((item) => item.productId === productId)?.quantity ?? 0;
     const nextQty = existingQty + quantity;
+
+    if (nextQty < minOrderQty) {
+      throw new AppError(
+        400,
+        'MIN_ORDER_QTY_NOT_MET',
+        `La cantidad mínima permitida por producto es ${minOrderQty}`
+      );
+    }
+
+    if (nextQty > maxOrderQty) {
+      throw new AppError(
+        400,
+        'MAX_ORDER_QTY_EXCEEDED',
+        `La cantidad máxima permitida por producto es ${maxOrderQty}`
+      );
+    }
 
     const availability = await inventoryEngine.validateAvailability(
       tenantId,
@@ -142,6 +163,7 @@ export async function addItem(
     const viewModel = await buildCartViewModel(updatedCart, index, {
       currency: settings.currency,
       locale: settings.locale,
+      maxOrderQty,
     });
 
     res.status(200).json({
@@ -179,7 +201,26 @@ export async function updateItem(
       loadCatalogIndex(tenantId),
     ]);
 
+    const minOrderQty = Math.max(1, settings.min_order_qty ?? 1);
+    const maxOrderQty = Math.max(minOrderQty, settings.max_order_qty ?? 10);
+
     if (quantity > 0) {
+      if (quantity < minOrderQty) {
+        throw new AppError(
+          400,
+          'MIN_ORDER_QTY_NOT_MET',
+          `La cantidad mínima permitida por producto es ${minOrderQty}`
+        );
+      }
+
+      if (quantity > maxOrderQty) {
+        throw new AppError(
+          400,
+          'MAX_ORDER_QTY_EXCEEDED',
+          `La cantidad máxima permitida por producto es ${maxOrderQty}`
+        );
+      }
+
       const product = index.byId.get(productId);
       if (!product || !product.isOnline) {
         throw new AppError(404, 'PRODUCT_NOT_FOUND', 'El producto ya no está disponible');
@@ -203,6 +244,7 @@ export async function updateItem(
     const viewModel = await buildCartViewModel(updatedCart, index, {
       currency: settings.currency,
       locale: settings.locale,
+      maxOrderQty,
     });
 
     res.json({

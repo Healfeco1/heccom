@@ -13,6 +13,7 @@ const ATTRIBUTE_LABELS: Record<string, string> = {
 export const COLOR_HEX: Record<string, string> = {
   negro: '#111827',
   blanco: '#f9fafb',
+  amarillo: '#fde68a',
   rosa: '#f472b6',
   vino: '#7f1d1d',
   'azul-marino': '#1e3a8a',

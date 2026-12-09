@@ -15,7 +15,10 @@ function Stars({ rating }: { rating: number }) {
   return (
     <span className="inline-flex text-amber-400" aria-label={`${rating} de 5 estrellas`}>
       {[1, 2, 3, 4, 5].map((star) => (
-        <span key={star} className={star <= rounded ? 'text-amber-400' : 'text-gray-300'}>
+        <span
+          key={star}
+          className={star <= rounded ? 'text-amber-400' : 'text-neutral-300 dark:text-neutral-700'}
+        >
           ★
         </span>
       ))}
@@ -106,8 +109,8 @@ export function ReviewsSection({
 
   if (loading && !data) {
     return (
-      <section className="border-t border-gray-200 pt-8">
-        <div className="h-32 animate-pulse rounded-2xl bg-gray-100" />
+      <section className="border-t border-neutral-200 pt-8 dark:border-white/10">
+        <div className="h-32 animate-pulse rounded-2xl bg-neutral-100 dark:bg-neutral-900" />
       </section>
     );
   }
@@ -122,26 +125,31 @@ export function ReviewsSection({
   );
 
   return (
-    <section className="space-y-6 border-t border-gray-200 pt-8" aria-label={title}>
+    <section
+      className="space-y-6 border-t border-neutral-200 pt-8 dark:border-neutral-800"
+      aria-label={title}
+    >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-xl font-bold text-gray-900">{title}</h2>
+        <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-100">{title}</h2>
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="self-start text-sm font-semibold text-gray-900 underline hover:opacity-80 sm:self-auto"
+          className="self-start text-sm font-semibold text-neutral-900 underline hover:opacity-80 dark:text-neutral-100 sm:self-auto"
         >
           Ver todas las opiniones ({summary.totalReviews})
         </button>
       </div>
 
       {/* Resumen + barras de distribución 5 a 1 estrellas */}
-      <div className="grid gap-6 rounded-2xl border border-gray-200 bg-gray-50 p-5 md:grid-cols-[200px_1fr]">
+      <div className="grid gap-6 rounded-2xl border border-neutral-200 bg-neutral-50 p-5 dark:border-neutral-800 dark:bg-neutral-900 md:grid-cols-[200px_1fr]">
         <div className="flex flex-col items-center justify-center text-center">
-          <p className="text-4xl font-bold text-gray-900">{summary.averageRating.toFixed(1)}</p>
+          <p className="text-4xl font-bold text-neutral-900 dark:text-neutral-100">
+            {summary.averageRating.toFixed(1)}
+          </p>
           <div className="mt-1 text-lg">
             <Stars rating={summary.averageRating} />
           </div>
-          <p className="mt-1 text-xs text-gray-500">
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
             Basado en {summary.totalReviews} {summary.totalReviews === 1 ? 'opinión' : 'opiniones'}
           </p>
         </div>
@@ -149,14 +157,18 @@ export function ReviewsSection({
         <div className="space-y-1.5">
           {summary.distribution.map((row) => (
             <div key={row.rating} className="flex items-center gap-3 text-xs">
-              <span className="w-12 font-medium text-gray-700">{row.rating} ★</span>
-              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-200">
+              <span className="w-12 font-medium text-neutral-700 dark:text-neutral-300">
+                {row.rating} ★
+              </span>
+              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
                 <div
                   className="h-full rounded-full bg-amber-400"
                   style={{ width: `${row.percentage}%` }}
                 />
               </div>
-              <span className="w-10 text-right text-gray-500">{row.count}</span>
+              <span className="w-10 text-right text-neutral-500 dark:text-neutral-400">
+                {row.count}
+              </span>
             </div>
           ))}
         </div>
@@ -168,23 +180,29 @@ export function ReviewsSection({
           {visibleReviews.map((review) => (
             <article
               key={review.id}
-              className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-4"
+              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <Stars rating={review.rating} />
-                  <span className="text-xs text-gray-400">
+                  <span className="text-xs text-neutral-400">
                     {formatReviewDate(review.created_at)}
                   </span>
                 </div>
                 {review.title && (
-                  <h3 className="mt-2 text-sm font-semibold text-gray-900">{review.title}</h3>
+                  <h3 className="mt-2 text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                    {review.title}
+                  </h3>
                 )}
-                <p className="mt-1 line-clamp-4 text-sm text-gray-600">{review.comment}</p>
+                <p className="mt-1 line-clamp-4 text-sm text-neutral-600 dark:text-neutral-400">
+                  {review.comment}
+                </p>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-3 text-xs text-gray-500">
-                <span className="font-medium text-gray-800">{review.author_name}</span>
+              <div className="mt-4 flex items-center justify-between border-t border-neutral-100 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {review.author_name}
+                </span>
                 <span>Útil ({review.helpful_yes})</span>
               </div>
             </article>
@@ -197,18 +215,18 @@ export function ReviewsSection({
               type="button"
               disabled={slidePage <= 0}
               onClick={() => setSlidePage((p) => Math.max(0, p - 1))}
-              className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+              className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
             >
               &lt; Anterior
             </button>
-            <span className="text-xs text-gray-500">
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">
               {slidePage + 1} / {totalSlides}
             </span>
             <button
               type="button"
               disabled={slidePage >= totalSlides - 1}
               onClick={() => setSlidePage((p) => Math.min(totalSlides - 1, p + 1))}
-              className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+              className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
             >
               Siguiente &gt;
             </button>
@@ -222,29 +240,29 @@ export function ReviewsSection({
           role="dialog"
           aria-modal="true"
           aria-label="Todas las opiniones"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setModalOpen(false);
           }}
         >
-          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
               <div>
-                <h3 className="text-lg font-bold text-gray-900">{title}</h3>
-                <p className="text-xs text-gray-500">
+                <h3 className="text-lg font-bold text-neutral-900 dark:text-neutral-100">{title}</h3>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   {summary.averageRating.toFixed(1)} ★ · {summary.totalReviews} opiniones
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-md px-2.5 py-1 text-sm text-gray-500 hover:bg-gray-100"
+                className="rounded-md px-2.5 py-1 text-sm text-neutral-500 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
               >
                 Cerrar
               </button>
             </div>
 
-            <div className="flex-1 divide-y divide-gray-100 overflow-y-auto px-5 py-2">
+            <div className="flex-1 divide-y divide-neutral-100 overflow-y-auto px-5 py-2 dark:divide-neutral-800">
               {reviews.map((review) => {
                 const userVote = votedIds[review.id];
                 return (
@@ -252,21 +270,25 @@ export function ReviewsSection({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Stars rating={review.rating} />
-                        <span className="text-sm font-semibold text-gray-900">
+                        <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
                           {review.author_name}
                         </span>
                       </div>
-                      <span className="text-xs text-gray-400">
+                      <span className="text-xs text-neutral-400">
                         {formatReviewDate(review.created_at)}
                       </span>
                     </div>
 
                     {review.title && (
-                      <h4 className="text-sm font-semibold text-gray-900">{review.title}</h4>
+                      <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                        {review.title}
+                      </h4>
                     )}
-                    <p className="text-sm text-gray-600">{review.comment}</p>
+                    <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                      {review.comment}
+                    </p>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-gray-500">
+                    <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-neutral-500 dark:text-neutral-400">
                       <span>¿Fue útil esta reseña?</span>
                       <button
                         type="button"
@@ -274,8 +296,8 @@ export function ReviewsSection({
                         onClick={() => handleVote(review.id, 'yes')}
                         className={`rounded-full border px-2.5 py-0.5 font-medium transition ${
                           userVote === 'yes'
-                            ? 'border-green-600 bg-green-50 text-green-700'
-                            : 'border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50'
+                            ? 'border-green-600 bg-green-50 text-green-700 dark:bg-green-950/60 dark:text-green-300'
+                            : 'border-neutral-300 text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800'
                         }`}
                       >
                         Sí ({review.helpful_yes})
@@ -286,8 +308,8 @@ export function ReviewsSection({
                         onClick={() => handleVote(review.id, 'no')}
                         className={`rounded-full border px-2.5 py-0.5 font-medium transition ${
                           userVote === 'no'
-                            ? 'border-red-600 bg-red-50 text-red-700'
-                            : 'border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50'
+                            ? 'border-red-600 bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                            : 'border-neutral-300 text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800'
                         }`}
                       >
                         No ({review.helpful_no})

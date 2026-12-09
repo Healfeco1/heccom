@@ -4,7 +4,7 @@ import { listInventory } from './inventory.js';
 import { listMarketing } from './marketing.js';
 import { listOrders } from './orders.js';
 import { listProducts } from './products.js';
-import { getSettings } from './settings.js';
+import { getSettings, updateSettings } from './settings.js';
 
 export const adminRouter = Router();
 
@@ -15,3 +15,4 @@ adminRouter.get('/inventory', listInventory);
 adminRouter.get('/marketing', listMarketing);
 adminRouter.get('/orders', listOrders);
 adminRouter.get('/settings', getSettings);
+adminRouter.patch('/settings', updateSettings);

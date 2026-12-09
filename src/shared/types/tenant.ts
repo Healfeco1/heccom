@@ -7,6 +7,40 @@ export interface PromoBanner {
   link?: string;
 }
 
+export interface StorefrontFeatures {
+  show_related_products: boolean;
+  show_recently_viewed: boolean;
+  show_bought_together: boolean;
+  show_reviews: boolean;
+  show_promo_banner: boolean;
+}
+
+export const DEFAULT_STOREFRONT_FEATURES: StorefrontFeatures = {
+  show_related_products: true,
+  show_recently_viewed: true,
+  show_bought_together: true,
+  show_reviews: true,
+  show_promo_banner: true,
+};
+
+export interface FooterSocialLinks {
+  facebook?: string;
+  instagram?: string;
+  tiktok?: string;
+}
+
+export interface TenantFooterConfig {
+  social_links: FooterSocialLinks;
+  contact_email?: string | null;
+  business_hours: string[];
+}
+
+export const DEFAULT_FOOTER_CONFIG: TenantFooterConfig = {
+  social_links: {},
+  contact_email: null,
+  business_hours: [],
+};
+
 export interface TenantBranding {
   logoPath?: string | null;
   faviconPath?: string | null;
@@ -49,6 +83,10 @@ export interface TenantSettings {
   branding: TenantBranding;
   favicon_url: string | null;
   promo_banners: PromoBanner[];
+  storefront_features: StorefrontFeatures;
+  min_order_qty: number;
+  max_order_qty: number;
+  footer_config: TenantFooterConfig;
   whatsapp_phone: string | null;
   notification_email: string | null;
   bank_details: TenantBankDetails;

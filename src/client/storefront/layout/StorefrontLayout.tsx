@@ -1,26 +1,64 @@
-import { Suspense, lazy, useState, type CSSProperties } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useSearchParams } from 'react-router-dom';
 import { CartProvider } from '../../core/store/CartProvider';
 import { TenantProvider } from '../../core/store/TenantProvider';
 import { useCart, useTenant } from '../../core/store';
+import { ThemeToggle } from '../../core/theme/ThemeToggle';
 import { PromoBannerBar } from './PromoBannerBar';
 import { SearchBar } from './SearchBar';
+import { StorefrontFooter } from './StorefrontFooter';
 
 const MiniCartDrawer = lazy(() => import('../minicart/MiniCartDrawer'));
 
+const HOVER_CLOSE_DELAY_MS = 180;
+
 function StorefrontShell() {
   const { status, tenant, error } = useTenant();
-  const { itemCount, miniCartOpen, miniCartMounted, openMiniCart, closeMiniCart } = useCart();
+  const {
+    itemCount,
+    miniCartOpen,
+    miniCartMounted,
+    toast,
+    openMiniCart,
+    closeMiniCart,
+    dismissCartToast,
+  } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(104);
   const [searchParams] = useSearchParams();
+  const headerRef = useRef<HTMLElement>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
   const activeCategory = searchParams.get('category');
+
+  useEffect(() => {
+    const node = headerRef.current;
+    if (!node) return;
+
+    const measure = () => {
+      setHeaderHeight(Math.round(node.getBoundingClientRect().height));
+    };
+    measure();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [tenant?.categories?.length, mobileMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverCloseTimerRef.current !== null) {
+        window.clearTimeout(hoverCloseTimerRef.current);
+      }
+    };
+  }, []);
 
   if (status === 'error') {
     return (
-      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-3 p-6 text-center">
-        <h1 className="text-xl font-bold text-gray-900">No pudimos cargar la tienda</h1>
-        <p className="text-sm text-gray-600">{error}</p>
-        <p className="text-xs text-gray-500">
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+        <h1 className="text-xl font-bold">No pudimos cargar la tienda</h1>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">{error}</p>
+        <p className="text-xs text-neutral-500">
           En localhost agrega <code>?tenant=probiosaludable</code>, <code>fitnessqueenmx</code>,{' '}
           <code>partnerco</code> o <code>luna</code> a la URL.
         </p>
@@ -30,23 +68,55 @@ function StorefrontShell() {
 
   const primary = tenant?.branding.primaryColor ?? '#111827';
   const accent = tenant?.branding.accentColor ?? '#2563eb';
-  const themeVars = { '--brand-primary': primary, '--brand-accent': accent } as CSSProperties;
+  const themeVars = {
+    '--brand-primary': primary,
+    '--brand-accent': accent,
+    '--storefront-header-height': `${headerHeight}px`,
+  } as CSSProperties;
   const categories = tenant?.categories ?? [];
 
-  return (
-    <div className="flex min-h-screen flex-col bg-white text-gray-900" style={themeVars}>
-      <PromoBannerBar banners={tenant?.promoBanners ?? []} backgroundColor={primary} />
+  const handleCartMouseEnter = () => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    openMiniCart();
+  };
 
-      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur">
+  const handleCartMouseLeave = () => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+    }
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      closeMiniCart();
+      hoverCloseTimerRef.current = null;
+    }, HOVER_CLOSE_DELAY_MS);
+  };
+
+  const showPromoBanner = tenant?.storefrontFeatures?.show_promo_banner !== false;
+
+  return (
+    <div
+      className="flex min-h-screen flex-col bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100"
+      style={themeVars}
+    >
+      {showPromoBanner && (
+        <PromoBannerBar banners={tenant?.promoBanners ?? []} backgroundColor={primary} />
+      )}
+
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95"
+      >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {categories.length > 0 && (
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((open) => !open)}
                 aria-label="Abrir menú de categorías"
                 aria-expanded={mobileMenuOpen}
-                className="rounded-lg border border-gray-200 p-2 text-gray-700 hover:bg-gray-100 md:hidden"
+                className="rounded-lg border border-neutral-200 p-2 text-neutral-700 hover:bg-neutral-100 dark:border-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-800 md:hidden"
               >
                 <span className="block h-0.5 w-4 bg-current" />
                 <span className="mt-1 block h-0.5 w-4 bg-current" />
@@ -54,13 +124,19 @@ function StorefrontShell() {
               </button>
             )}
 
-            <Link to="/" className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate text-lg font-bold tracking-tight" style={{ color: primary }}>
-                {tenant?.name ?? 'Cargando...'}
-              </span>
-              {tenant?.branding.tagline && (
-                <span className="hidden truncate text-xs text-gray-500 sm:block">
-                  {tenant.branding.tagline}
+            <Link to="/" className="flex min-w-0 items-center">
+              {tenant?.logoUrl ? (
+                <img
+                  src={tenant.logoUrl}
+                  alt={tenant.name}
+                  className="h-10 w-auto object-contain"
+                />
+              ) : (
+                <span
+                  className="truncate text-lg font-bold tracking-tight"
+                  style={{ color: primary }}
+                >
+                  {tenant?.name ?? 'Cargando...'}
                 </span>
               )}
             </Link>
@@ -70,16 +146,33 @@ function StorefrontShell() {
             <SearchBar />
           </div>
 
-          <nav className="ml-auto flex items-center gap-3 text-sm font-medium">
-            <button
-              type="button"
-              onClick={openMiniCart}
-              aria-label="Abrir mini carrito"
-              className="rounded-full px-4 py-1.5 text-white transition hover:opacity-90"
-              style={{ backgroundColor: primary }}
+          <nav className="ml-auto flex items-center gap-2.5 text-sm font-medium">
+            <ThemeToggle />
+
+            {/* Contenedor de Carrito + Popover en Hover (desktop); clic/touch navega directo a /cart */}
+            <div
+              className="relative"
+              onMouseEnter={handleCartMouseEnter}
+              onMouseLeave={handleCartMouseLeave}
             >
-              Carrito ({itemCount})
-            </button>
+              <Link
+                to="/cart"
+                onClick={closeMiniCart}
+                aria-label={`Carrito con ${itemCount} productos`}
+                className="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-white transition hover:opacity-90"
+                style={{ backgroundColor: primary }}
+              >
+                <span>Carrito ({itemCount})</span>
+              </Link>
+
+              {miniCartMounted && (
+                <div className="hidden md:block">
+                  <Suspense fallback={null}>
+                    <MiniCartDrawer isOpen={miniCartOpen} onClose={closeMiniCart} />
+                  </Suspense>
+                </div>
+              )}
+            </div>
           </nav>
         </div>
 
@@ -87,13 +180,15 @@ function StorefrontShell() {
         {categories.length > 0 && (
           <nav
             aria-label="Categorías principales"
-            className="hidden border-t border-gray-100 bg-gray-50/70 md:block"
+            className="hidden border-t border-neutral-100 bg-neutral-50/80 dark:border-neutral-800/80 dark:bg-neutral-900/70 md:block"
           >
             <div className="mx-auto flex max-w-7xl items-center gap-6 overflow-x-auto px-6 py-2 text-sm">
               <Link
                 to="/"
                 className={`whitespace-nowrap font-medium transition ${
-                  !activeCategory ? 'text-gray-900 underline underline-offset-4' : 'text-gray-600 hover:text-gray-900'
+                  !activeCategory
+                    ? 'text-neutral-900 underline underline-offset-4 dark:text-white'
+                    : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white'
                 }`}
               >
                 Todo el catálogo
@@ -104,8 +199,8 @@ function StorefrontShell() {
                   to={`/?category=${cat.slug}`}
                   className={`whitespace-nowrap font-medium transition ${
                     activeCategory === cat.slug
-                      ? 'text-gray-900 underline underline-offset-4'
-                      : 'text-gray-600 hover:text-gray-900'
+                      ? 'text-neutral-900 underline underline-offset-4 dark:text-white'
+                      : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white'
                   }`}
                 >
                   {cat.name}
@@ -113,7 +208,7 @@ function StorefrontShell() {
               ))}
               <Link
                 to="/?onSale=true"
-                className="whitespace-nowrap font-semibold text-red-600 hover:text-red-700"
+                className="whitespace-nowrap font-semibold text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
               >
                 Ofertas
               </Link>
@@ -125,14 +220,14 @@ function StorefrontShell() {
         {mobileMenuOpen && categories.length > 0 && (
           <nav
             aria-label="Menú móvil de categorías"
-            className="border-t border-gray-100 bg-white px-4 py-3 md:hidden"
+            className="border-t border-neutral-100 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-950 md:hidden"
           >
             <ul className="space-y-1 text-sm">
               <li>
                 <Link
                   to="/"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block rounded-lg px-3 py-2 font-medium text-gray-900 hover:bg-gray-50"
+                  className="block rounded-lg px-3 py-2 font-medium text-neutral-900 hover:bg-neutral-50 dark:text-neutral-100 dark:hover:bg-neutral-900"
                 >
                   Todo el catálogo
                 </Link>
@@ -142,8 +237,10 @@ function StorefrontShell() {
                   <Link
                     to={`/?category=${cat.slug}`}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`block rounded-lg px-3 py-2 font-medium hover:bg-gray-50 ${
-                      activeCategory === cat.slug ? 'bg-gray-100 text-gray-900' : 'text-gray-700'
+                    className={`block rounded-lg px-3 py-2 font-medium hover:bg-neutral-50 dark:hover:bg-neutral-900 ${
+                      activeCategory === cat.slug
+                        ? 'bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-white'
+                        : 'text-neutral-700 dark:text-neutral-300'
                     }`}
                   >
                     {cat.name}
@@ -154,7 +251,7 @@ function StorefrontShell() {
                 <Link
                   to="/?onSale=true"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block rounded-lg px-3 py-2 font-semibold text-red-600 hover:bg-red-50"
+                  className="block rounded-lg px-3 py-2 font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                 >
                   Ofertas
                 </Link>
@@ -168,14 +265,43 @@ function StorefrontShell() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-gray-100 py-6 text-center text-xs text-gray-400">
-        {tenant?.name} · Powered by Heccom
-      </footer>
+      <StorefrontFooter tenant={tenant} />
 
-      {miniCartMounted && (
-        <Suspense fallback={null}>
-          <MiniCartDrawer isOpen={miniCartOpen} onClose={closeMiniCart} />
-        </Suspense>
+      {/* Toast de confirmación al agregar al carrito (estilo SFRA) */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-4 bottom-4 z-50 flex items-start gap-3 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-3 text-white shadow-2xl sm:inset-x-auto sm:bottom-auto sm:right-6 sm:top-20 sm:w-96"
+        >
+          <span
+            aria-hidden="true"
+            className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-green-500 text-xs font-bold text-white"
+          >
+            ✓
+          </span>
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold">{toast.message}</p>
+            {toast.productName && (
+              <p className="mt-0.5 truncate text-xs text-neutral-300">{toast.productName}</p>
+            )}
+            <Link
+              to="/cart"
+              onClick={dismissCartToast}
+              className="mt-1.5 inline-block text-xs font-semibold text-white underline hover:text-neutral-200"
+            >
+              Ver carrito
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={dismissCartToast}
+            aria-label="Cerrar notificación"
+            className="rounded p-1 text-neutral-400 hover:bg-white/10 hover:text-white"
+          >
+            ×
+          </button>
+        </div>
       )}
     </div>
   );

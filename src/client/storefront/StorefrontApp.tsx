@@ -11,7 +11,7 @@ export function StorefrontApp() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-center text-sm text-gray-500">
+        <div className="p-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
           Cargando tienda...
         </div>
       }

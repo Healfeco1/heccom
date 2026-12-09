@@ -55,17 +55,18 @@ for (const { tenant, settings, catalog, campaigns, promotions, coupons, reviews 
       'tenant_settings',
       [
         'id', 'tenant_id', 'plp_page_size', 'currency', 'locale', 'branding',
-        'favicon_url', 'promo_banners', 'whatsapp_phone', 'notification_email',
-        'bank_details', 'store_address', 'delivery_enabled', 'pickup_enabled',
-        'payment_methods',
+        'favicon_url', 'promo_banners', 'storefront_features', 'min_order_qty', 'max_order_qty',
+        'footer_config', 'whatsapp_phone', 'notification_email', 'bank_details', 'store_address',
+        'delivery_enabled', 'pickup_enabled', 'payment_methods',
       ],
       [[
         q(settings.id), q(tenant.id), String(settings.plp_page_size), q(settings.currency),
         q(settings.locale), json(settings.branding), q(settings.favicon_url),
-        json(settings.promo_banners), q(settings.whatsapp_phone),
-        q(settings.notification_email), json(settings.bank_details), json(settings.store_address),
-        String(settings.delivery_enabled), String(settings.pickup_enabled),
-        json(settings.payment_methods),
+        json(settings.promo_banners), json(settings.storefront_features),
+        String(settings.min_order_qty), String(settings.max_order_qty),
+        json(settings.footer_config), q(settings.whatsapp_phone), q(settings.notification_email),
+        json(settings.bank_details), json(settings.store_address), String(settings.delivery_enabled),
+        String(settings.pickup_enabled), json(settings.payment_methods),
       ]],
       '(id)'
     )

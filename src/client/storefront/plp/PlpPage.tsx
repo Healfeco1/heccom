@@ -9,7 +9,7 @@ import type {
 import { apiFetch, isAbortError } from '../../core/apiClient';
 import { useTenant } from '../../core/store';
 import { Pagination } from './Pagination';
-import { PlpFilters } from './PlpFilters';
+import { PlpFilterBar, PlpMobileFilterDrawer } from './PlpFilters';
 import { ProductTileCard } from './ProductTileCard';
 import {
   clearFilters,
@@ -46,7 +46,7 @@ export function PlpPage() {
   const [refinements, setRefinements] = useState<SearchRefinement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [desktopCols, setDesktopCols] = useState<3 | 4>(4);
   const [showReviews, setShowReviews] = useState(false);
   const reviewsAnchorRef = useRef<HTMLDivElement>(null);
@@ -54,7 +54,6 @@ export function PlpPage() {
 
   const query = searchParams.get('q') ?? '';
   const sort = searchParams.get('sort') ?? 'relevance';
-  const category = searchParams.get('category');
   const minPrice = searchParams.get('minPrice') ?? '';
   const maxPrice = searchParams.get('maxPrice') ?? '';
   const onSaleOnly = searchParams.get('onSale') === 'true';
@@ -188,62 +187,60 @@ export function PlpPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refinements, paramsKey]);
 
-  const categoryName = refinements
-    .find((r) => r.type === 'category')
-    ?.values.find((v) => v.value === category)?.label;
-  const title = query ? `Resultados para "${query}"` : (categoryName ?? 'Catálogo');
   const hasFilters = activeChips.length > 0 || Object.keys(attributeFilters).length > 0;
 
   const gridClass =
     desktopCols === 3
       ? 'grid-cols-2 md:grid-cols-3'
-      : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4';
+      : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4';
 
-  const filtersPanel = (
-    <PlpFilters
-      refinements={refinements}
-      minPrice={minPrice}
-      maxPrice={maxPrice}
-      onSaleOnly={onSaleOnly}
-      onSelectCategory={(slug, selected) =>
-        update(setSingleParam(searchParams, 'category', selected ? null : slug))
-      }
-      onToggleAttribute={(name, value) => update(toggleAttributeValue(searchParams, name, value))}
-      onSelectBrand={(brand, selected) =>
-        update(setSingleParam(searchParams, 'brand', selected ? null : brand))
-      }
-      onApplyPriceRange={(min, max) => update(setPriceRangeParams(searchParams, min, max))}
-      onToggleOnSale={(checked) =>
-        update(setSingleParam(searchParams, 'onSale', checked ? 'true' : null))
-      }
-    />
-  );
+  const sharedFilterProps = {
+    refinements,
+    minPrice,
+    maxPrice,
+    onSaleOnly,
+    onSelectCategory: (slug: string, selected: boolean) =>
+      update(setSingleParam(searchParams, 'category', selected ? null : slug)),
+    onToggleAttribute: (name: string, value: string) =>
+      update(toggleAttributeValue(searchParams, name, value)),
+    onSelectBrand: (brand: string, selected: boolean) =>
+      update(setSingleParam(searchParams, 'brand', selected ? null : brand)),
+    onApplyPriceRange: (min: string, max: string) =>
+      update(setPriceRangeParams(searchParams, min, max)),
+    onToggleOnSale: (checked: boolean) =>
+      update(setSingleParam(searchParams, 'onSale', checked ? 'true' : null)),
+  };
 
   return (
-    <section className="space-y-12">
-      <div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
-            {pagination && (
-              <p className="text-sm text-gray-500">
-                {pagination.totalItems} {pagination.totalItems === 1 ? 'producto' : 'productos'}
-                {pagination.totalPages > 1 && ` · Página ${pagination.page} de ${pagination.totalPages}`}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+    <section className="space-y-10">
+      <div className="space-y-4">
+        {/* Barra horizontal superior sticky de filtros (izq) y controles de vista/orden (der) */}
+        <div
+          style={{ top: 'var(--storefront-header-height, 104px)' }}
+          className="sticky z-20 -mx-4 -mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-white/10 dark:bg-neutral-950/95 sm:-mx-6 sm:px-6"
+        >
+          <div className="flex items-center gap-2">
+            {/* Botón móvil que abre el drawer de filtros */}
             <button
               type="button"
-              onClick={() => setFiltersOpen((open) => !open)}
-              aria-expanded={filtersOpen}
-              className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 lg:hidden"
+              onClick={() => setMobileFiltersOpen(true)}
+              aria-expanded={mobileFiltersOpen}
+              className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 lg:hidden"
             >
-              Filtros{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
+              <span>Filtros</span>
+              {activeChips.length > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-neutral-900 px-1 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+                  {activeChips.length}
+                </span>
+              )}
             </button>
 
-            {/* Cantidad por página */}
+            {/* Barra de dropdowns horizontales en desktop */}
+            <PlpFilterBar {...sharedFilterProps} />
+          </div>
+
+          {/* Controles de cantidad, grid 3x3 / 4x4 y ordenamiento */}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="plp-page-size">
               Productos por página
             </label>
@@ -260,7 +257,7 @@ export function PlpPage() {
                   )
                 );
               }}
-              className="rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm"
+              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
             >
               {pageSizeOptions.map((size) => (
                 <option key={size} value={size}>
@@ -269,9 +266,8 @@ export function PlpPage() {
               ))}
             </select>
 
-            {/* Toggle 3x3 / 4x4 solo en desktop */}
             <div
-              className="hidden items-center overflow-hidden rounded-lg border border-gray-300 xl:inline-flex"
+              className="hidden items-center overflow-hidden rounded-lg border border-neutral-300 dark:border-white/15 lg:inline-flex"
               role="group"
               aria-label="Columnas de la grilla"
             >
@@ -279,8 +275,10 @@ export function PlpPage() {
                 type="button"
                 onClick={() => setDesktopCols(3)}
                 aria-pressed={desktopCols === 3}
-                className={`px-2.5 py-2 text-xs font-semibold ${
-                  desktopCols === 3 ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+                className={`px-2.5 py-1.5 text-xs font-semibold transition ${
+                  desktopCols === 3
+                    ? 'bg-neutral-900 text-white dark:bg-white/15 dark:text-white'
+                    : 'bg-white text-neutral-600 hover:bg-neutral-50 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
                 }`}
               >
                 3×3
@@ -289,8 +287,10 @@ export function PlpPage() {
                 type="button"
                 onClick={() => setDesktopCols(4)}
                 aria-pressed={desktopCols === 4}
-                className={`px-2.5 py-2 text-xs font-semibold ${
-                  desktopCols === 4 ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+                className={`px-2.5 py-1.5 text-xs font-semibold transition ${
+                  desktopCols === 4
+                    ? 'bg-neutral-900 text-white dark:bg-white/15 dark:text-white'
+                    : 'bg-white text-neutral-600 hover:bg-neutral-50 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
                 }`}
               >
                 4×4
@@ -312,7 +312,7 @@ export function PlpPage() {
                   )
                 )
               }
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+              className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
             >
               {Object.entries(SORT_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -323,99 +323,109 @@ export function PlpPage() {
           </div>
         </div>
 
+        {/* Chips de filtros activos */}
         {activeChips.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {activeChips.map((chip) => (
               <button
                 key={chip.key}
                 type="button"
                 onClick={chip.remove}
-                className="flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200"
+                className="inline-flex items-center gap-1.5 rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-800 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
               >
-                {chip.label} <span aria-hidden>×</span>
-                <span className="sr-only">Quitar filtro</span>
+                <span>{chip.label}</span>
+                <span aria-hidden="true">×</span>
+                <span className="sr-only">Quitar filtro {chip.label}</span>
               </button>
             ))}
             {hasFilters && (
               <button
                 type="button"
                 onClick={() => update(clearFilters(searchParams))}
-                className="text-xs font-medium text-gray-500 underline"
+                className="text-xs font-semibold text-neutral-600 underline hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"
               >
-                Limpiar todo
+                Limpiar filtros
               </button>
             )}
           </div>
         )}
 
-        <div className="mt-6 grid gap-8 lg:grid-cols-[220px_1fr]">
-          <aside className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>{filtersPanel}</aside>
+        {/* Grilla de productos al 100% del ancho */}
+        <div className="pt-2">
+          {error && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+              {error}
+            </div>
+          )}
 
-          <div>
-            {error && (
-              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                {error}
-              </div>
-            )}
+          {!error && loading && items.length === 0 && (
+            <div className={`grid gap-x-4 gap-y-8 ${gridClass}`} aria-busy="true">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="animate-pulse">
+                  <div className="aspect-square rounded-xl bg-neutral-100 dark:bg-neutral-900" />
+                  <div className="mt-3 h-4 w-3/4 rounded bg-neutral-100 dark:bg-neutral-900" />
+                  <div className="mt-2 h-4 w-1/3 rounded bg-neutral-100 dark:bg-neutral-900" />
+                </div>
+              ))}
+            </div>
+          )}
 
-            {!error && loading && items.length === 0 && (
-              <div className={`grid gap-x-4 gap-y-8 ${gridClass}`} aria-busy="true">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="animate-pulse">
-                    <div className="aspect-square rounded-xl bg-gray-100" />
-                    <div className="mt-3 h-4 w-3/4 rounded bg-gray-100" />
-                    <div className="mt-2 h-4 w-1/3 rounded bg-gray-100" />
-                  </div>
-                ))}
-              </div>
-            )}
+          {!error && !loading && items.length === 0 && (
+            <div className="rounded-xl border border-dashed border-neutral-300 p-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
+              No encontramos productos con esos filtros.
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={() => update(clearFilters(searchParams))}
+                  className="mt-3 block w-full font-medium text-neutral-900 underline dark:text-neutral-100"
+                >
+                  Limpiar filtros
+                </button>
+              )}
+            </div>
+          )}
 
-            {!error && !loading && items.length === 0 && (
-              <div className="rounded-xl border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500">
-                No encontramos productos con esos filtros.
-                {hasFilters && (
-                  <button
-                    type="button"
-                    onClick={() => update(clearFilters(searchParams))}
-                    className="mt-3 block w-full font-medium text-gray-900 underline"
-                  >
-                    Limpiar filtros
-                  </button>
-                )}
-              </div>
-            )}
+          {items.length > 0 && (
+            <div
+              className={`grid gap-x-4 gap-y-8 transition-opacity ${gridClass} ${
+                loading ? 'opacity-50' : ''
+              }`}
+            >
+              {items.map((tile, i) => (
+                <ProductTileCard key={tile.id} tile={tile} eager={i < 4} />
+              ))}
+            </div>
+          )}
 
-            {items.length > 0 && (
-              <div
-                className={`grid gap-x-4 gap-y-8 transition-opacity ${gridClass} ${
-                  loading ? 'opacity-50' : ''
-                }`}
-              >
-                {items.map((tile, i) => (
-                  <ProductTileCard key={tile.id} tile={tile} eager={i < 4} />
-                ))}
-              </div>
-            )}
-
-            {pagination && (
-              <Pagination
-                page={pagination.page}
-                totalPages={pagination.totalPages}
-                onChange={goToPage}
-              />
-            )}
-          </div>
+          {pagination && (
+            <Pagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              onChange={goToPage}
+            />
+          )}
         </div>
       </div>
 
+      {/* Drawer móvil de filtros */}
+      <PlpMobileFilterDrawer
+        {...sharedFilterProps}
+        isOpen={mobileFiltersOpen}
+        onClose={() => setMobileFiltersOpen(false)}
+        onClearAll={() => update(clearFilters(searchParams))}
+        hasFilters={hasFilters}
+      />
+
       {/* Opiniones de la tienda cargadas bajo demanda al entrar al viewport */}
-      <div ref={reviewsAnchorRef}>
-        {showReviews && (
-          <Suspense fallback={null}>
-            <ReviewsSection title="Opiniones de nuestros clientes" />
-          </Suspense>
-        )}
-      </div>
+      {tenant?.storefrontFeatures?.show_reviews !== false && (
+        <div ref={reviewsAnchorRef}>
+          {showReviews && (
+            <Suspense fallback={null}>
+              <ReviewsSection title="Opiniones de nuestros clientes" />
+            </Suspense>
+          )}
+        </div>
+      )}
     </section>
   );
 }

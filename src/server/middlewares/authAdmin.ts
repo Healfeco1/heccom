@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { TenantRole } from '../../shared/types/index.js';
+import { isMockDataMode } from '../db/runtimeMode.js';
 import { AppError } from './errorHandler.js';
 
 export interface AdminUserContext {
@@ -26,6 +27,18 @@ export function authAdmin(allowedRoles: TenantRole[] = ['owner', 'staff']) {
     try {
       if (!req.tenantId) {
         throw new AppError(400, 'TENANT_REQUIRED', 'No se pudo determinar el tenant');
+      }
+
+      // En modo mock local (nunca producción) permitimos probar el Business Manager Lite sin JWT
+      if (isMockDataMode()) {
+        req.adminUser = {
+          userId: 'dev-owner',
+          email: 'owner@localhost',
+          role: 'owner',
+          tenantId: req.tenantId,
+        };
+        next();
+        return;
       }
 
       const authHeader = req.header('authorization');

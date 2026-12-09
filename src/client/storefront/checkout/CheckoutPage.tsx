@@ -12,6 +12,23 @@ import { useCart, useTenant } from '../../core/store';
 
 const GUEST_PROFILE_KEY = 'heccom.guestCheckoutProfile';
 
+type CheckoutStep = 'customer' | 'shipping' | 'payment' | 'placeOrder';
+
+const STEPS: Array<{ id: CheckoutStep; num: number; label: string }> = [
+  { id: 'customer', num: 1, label: 'Contacto' },
+  { id: 'shipping', num: 2, label: 'Entrega' },
+  { id: 'payment', num: 3, label: 'Pago' },
+  { id: 'placeOrder', num: 4, label: 'Confirmar' },
+];
+
+const PAYMENT_LABELS: Record<PaymentMethod, string> = {
+  bank_transfer: 'Transferencia bancaria (SPEI)',
+  cash_on_delivery: 'Efectivo contra entrega',
+  pay_in_store: 'Pago en sucursal',
+  stripe: 'Tarjeta (Stripe)',
+  mercadopago: 'Mercado Pago',
+};
+
 interface StoredGuestProfile {
   customerName: string;
   customerPhone: string;
@@ -77,8 +94,19 @@ export function CheckoutPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stepError, setStepError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<PlaceOrderResult | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
+
+  // Estado del stepper progresivo SFRA
+  const [activeStep, setActiveStep] = useState<CheckoutStep>('customer');
+  const [completedSteps, setCompletedSteps] = useState<Record<CheckoutStep, boolean>>({
+    customer: false,
+    shipping: false,
+    payment: false,
+    placeOrder: false,
+  });
 
   const initial = loadGuestProfile();
   const [customerName, setCustomerName] = useState(initial.customerName);
@@ -95,6 +123,15 @@ export function CheckoutPage() {
       setFulfillmentMethod('delivery');
     }
   }, [tenant]);
+
+  // Ajustar método de pago si el método de entrega hace incompatible el actual
+  useEffect(() => {
+    if (fulfillmentMethod === 'pickup' && paymentMethod === 'cash_on_delivery') {
+      setPaymentMethod('bank_transfer');
+    } else if (fulfillmentMethod === 'delivery' && paymentMethod === 'pay_in_store') {
+      setPaymentMethod('bank_transfer');
+    }
+  }, [fulfillmentMethod, paymentMethod]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -114,6 +151,66 @@ export function CheckoutPage() {
     return () => controller.abort();
   }, [syncCartCount]);
 
+  // Validaciones por paso
+  const isCustomerValid =
+    customerName.trim().length >= 2 && customerPhone.replace(/[^\d]/g, '').length >= 8;
+
+  const isShippingValid =
+    fulfillmentMethod === 'pickup' ||
+    Boolean(
+      address.street.trim() &&
+        address.city.trim() &&
+        address.state.trim() &&
+        address.postalCode.trim()
+    );
+
+  const handleContinueFromCustomer = (event: FormEvent) => {
+    event.preventDefault();
+    setStepError(null);
+    if (!isCustomerValid) {
+      setStepError('Ingresa tu nombre completo y un teléfono válido (al menos 8 dígitos).');
+      return;
+    }
+    saveGuestProfile({
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      customerEmail: customerEmail.trim(),
+      shippingAddress: address,
+    });
+    setCompletedSteps((prev) => ({ ...prev, customer: true }));
+    setActiveStep('shipping');
+  };
+
+  const handleContinueFromShipping = (event: FormEvent) => {
+    event.preventDefault();
+    setStepError(null);
+    if (!isShippingValid) {
+      setStepError('Completa calle, código postal, ciudad y estado para el envío a domicilio.');
+      return;
+    }
+    saveGuestProfile({
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      customerEmail: customerEmail.trim(),
+      shippingAddress: address,
+    });
+    setCompletedSteps((prev) => ({ ...prev, shipping: true }));
+    setActiveStep('payment');
+  };
+
+  const handleContinueFromPayment = (event: FormEvent) => {
+    event.preventDefault();
+    setStepError(null);
+    setCompletedSteps((prev) => ({ ...prev, payment: true }));
+    setActiveStep('placeOrder');
+  };
+
+  const handleEditStep = (step: CheckoutStep) => {
+    setStepError(null);
+    setError(null);
+    setActiveStep(step);
+  };
+
   const handleCopy = async (label: string, value: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -124,12 +221,11 @@ export function CheckoutPage() {
     }
   };
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const handlePlaceOrder = async () => {
+    if (activeStep !== 'placeOrder' || submitting) return;
     setError(null);
     setSubmitting(true);
 
-    // Guardar datos de invitado en localStorage para futuras compras
     saveGuestProfile({
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
@@ -168,25 +264,27 @@ export function CheckoutPage() {
     const { order, formattedTotals, whatsappUrl, bankDetails, storeAddress } = confirmation;
     return (
       <section className="mx-auto max-w-2xl space-y-6">
-        <div className="rounded-2xl border border-green-200 bg-green-50 p-6 text-center">
-          <p className="text-xs font-semibold uppercase tracking-wide text-green-700">
+        <div className="rounded-2xl border border-green-200 bg-green-50 p-6 text-center dark:border-green-900 dark:bg-green-950/40">
+          <p className="text-xs font-semibold uppercase tracking-wide text-green-700 dark:text-green-400">
             Pedido registrado
           </p>
-          <h1 className="mt-1 text-2xl font-bold text-gray-900">
+          <h1 className="mt-1 text-2xl font-bold text-neutral-900 dark:text-neutral-100">
             ¡Gracias por tu pedido, {order.customer_name}!
           </h1>
-          <p className="mt-2 text-sm text-gray-700">
+          <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
             Número de orden:{' '}
-            <strong className="font-mono text-base text-gray-900">{order.order_number}</strong>
+            <strong className="font-mono text-base text-neutral-900 dark:text-white">
+              {order.order_number}
+            </strong>
           </p>
-          <p className="mt-1 text-xs text-gray-600">
+          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
             Estado: Pendiente de pago · Total: <strong>{formattedTotals.total}</strong>
           </p>
         </div>
 
         {whatsappUrl && (
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 text-center shadow-sm">
-            <p className="text-sm text-gray-700">
+          <div className="rounded-2xl border border-neutral-200 bg-white p-5 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+            <p className="text-sm text-neutral-700 dark:text-neutral-300">
               Envía tu resumen de pedido por WhatsApp al comercio para confirmar tu entrega
               {order.payment_method === 'bank_transfer' ? ' y compartir tu comprobante.' : '.'}
             </p>
@@ -202,34 +300,38 @@ export function CheckoutPage() {
         )}
 
         {bankDetails && (bankDetails.bankName || bankDetails.clabe || bankDetails.accountHolder) && (
-          <div className="space-y-3 rounded-2xl border border-gray-200 bg-gray-50 p-5">
-            <h2 className="text-base font-semibold text-gray-900">
+          <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-5 dark:border-white/10 dark:bg-neutral-900">
+            <h2 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
               Datos para transferencia bancaria
             </h2>
             <dl className="space-y-2 text-sm">
               {bankDetails.bankName && (
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-gray-500">Banco</dt>
-                  <dd className="font-medium text-gray-900">{bankDetails.bankName}</dd>
+                  <dt className="text-neutral-500 dark:text-neutral-400">Banco</dt>
+                  <dd className="font-medium text-neutral-900 dark:text-neutral-100">
+                    {bankDetails.bankName}
+                  </dd>
                 </div>
               )}
               {bankDetails.accountHolder && (
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-gray-500">Titular</dt>
-                  <dd className="font-medium text-gray-900">{bankDetails.accountHolder}</dd>
+                  <dt className="text-neutral-500 dark:text-neutral-400">Titular</dt>
+                  <dd className="font-medium text-neutral-900 dark:text-neutral-100">
+                    {bankDetails.accountHolder}
+                  </dd>
                 </div>
               )}
               {bankDetails.clabe && (
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-gray-500">CLABE</dt>
+                  <dt className="text-neutral-500 dark:text-neutral-400">CLABE</dt>
                   <dd className="flex items-center gap-2">
-                    <span className="font-mono font-semibold text-gray-900">
+                    <span className="font-mono font-semibold text-neutral-900 dark:text-neutral-100">
                       {bankDetails.clabe}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleCopy('clabe', bankDetails.clabe!)}
-                      className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                      className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
                     >
                       {copiedField === 'clabe' ? '¡Copiada!' : 'Copiar'}
                     </button>
@@ -237,15 +339,15 @@ export function CheckoutPage() {
                 </div>
               )}
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-gray-500">Concepto / Referencia</dt>
+                <dt className="text-neutral-500 dark:text-neutral-400">Concepto / Referencia</dt>
                 <dd className="flex items-center gap-2">
-                  <span className="font-mono font-semibold text-gray-900">
+                  <span className="font-mono font-semibold text-neutral-900 dark:text-neutral-100">
                     {order.order_number}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleCopy('order', order.order_number)}
-                    className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                    className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
                   >
                     {copiedField === 'order' ? '¡Copiado!' : 'Copiar'}
                   </button>
@@ -253,34 +355,42 @@ export function CheckoutPage() {
               </div>
             </dl>
             {bankDetails.instructions && (
-              <p className="text-xs text-gray-600">{bankDetails.instructions}</p>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                {bankDetails.instructions}
+              </p>
             )}
           </div>
         )}
 
         {storeAddress && storeAddress.street && (
-          <div className="rounded-2xl border border-gray-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-gray-900">Dirección para recoger tu pedido</h2>
-            <p className="mt-1 text-sm text-gray-700">
+          <div className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-white/10 dark:bg-neutral-900">
+            <h2 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+              Dirección para recoger tu pedido
+            </h2>
+            <p className="mt-1 text-sm text-neutral-700 dark:text-neutral-300">
               {[storeAddress.street, storeAddress.city, storeAddress.state, storeAddress.postalCode]
                 .filter(Boolean)
                 .join(', ')}
             </p>
             {storeAddress.reference && (
-              <p className="mt-1 text-xs text-gray-500">{storeAddress.reference}</p>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                {storeAddress.reference}
+              </p>
             )}
           </div>
         )}
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-5">
-          <h2 className="mb-3 text-sm font-semibold text-gray-900">Resumen de productos</h2>
-          <ul className="divide-y divide-gray-100 text-sm">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-white/10 dark:bg-neutral-900">
+          <h2 className="mb-3 text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+            Resumen de productos
+          </h2>
+          <ul className="divide-y divide-neutral-100 text-sm dark:divide-white/10">
             {(order.items ?? []).map((item) => (
               <li key={item.id} className="flex justify-between py-2">
-                <span className="text-gray-700">
+                <span className="text-neutral-700 dark:text-neutral-300">
                   {item.quantity}× {item.product_name}
                 </span>
-                <span className="font-medium text-gray-900">
+                <span className="font-medium text-neutral-900 dark:text-neutral-100">
                   {(item.line_total_cents / 100).toLocaleString(tenant?.locale ?? 'es-MX', {
                     style: 'currency',
                     currency: order.currency,
@@ -289,18 +399,18 @@ export function CheckoutPage() {
               </li>
             ))}
           </ul>
-          <dl className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-sm">
-            <div className="flex justify-between text-gray-600">
+          <dl className="mt-3 space-y-1 border-t border-neutral-100 pt-3 text-sm dark:border-white/10">
+            <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
               <dt>Subtotal</dt>
               <dd>{formattedTotals.subtotal}</dd>
             </div>
             {order.discount_cents > 0 && (
-              <div className="flex justify-between text-green-700">
+              <div className="flex justify-between text-green-700 dark:text-green-400">
                 <dt>Descuento</dt>
                 <dd>-{formattedTotals.discount}</dd>
               </div>
             )}
-            <div className="flex justify-between font-bold text-gray-900">
+            <div className="flex justify-between font-bold text-neutral-900 dark:text-neutral-100">
               <dt>Total</dt>
               <dd>{formattedTotals.total}</dd>
             </div>
@@ -308,7 +418,10 @@ export function CheckoutPage() {
         </div>
 
         <div className="text-center">
-          <Link to="/" className="text-sm font-medium text-gray-900 underline">
+          <Link
+            to="/"
+            className="text-sm font-medium text-neutral-900 underline dark:text-neutral-100"
+          >
             Volver al catálogo
           </Link>
         </div>
@@ -318,15 +431,19 @@ export function CheckoutPage() {
 
   if (loading && !cart) {
     return (
-      <div className="py-12 text-center text-sm text-gray-500">Preparando checkout...</div>
+      <div className="py-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
+        Preparando checkout...
+      </div>
     );
   }
 
   if (!cart || cart.items.length === 0) {
     return (
       <section className="mx-auto max-w-md space-y-4 py-12 text-center">
-        <h1 className="text-2xl font-bold text-gray-900">Finalizar pedido</h1>
-        <p className="text-sm text-gray-600">
+        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
+          Finalizar pedido
+        </h1>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
           Tu carrito está vacío. Agrega productos antes de pasar al checkout.
         </p>
         <Link
@@ -347,333 +464,621 @@ export function CheckoutPage() {
         .join(', ')
     : '';
 
+  const formattedDeliveryAddress = [
+    address.street,
+    address.neighborhood,
+    address.city,
+    address.state,
+    address.postalCode ? `CP ${address.postalCode}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const paymentOptions: Array<{ id: PaymentMethod; title: string; desc: string }> = [
+    {
+      id: 'bank_transfer' as PaymentMethod,
+      title: 'Transferencia bancaria (SPEI)',
+      desc: 'Te mostraremos la CLABE al confirmar para enviar tu comprobante por WhatsApp.',
+      enabled: tenant?.paymentMethods.bank_transfer !== false,
+    },
+    {
+      id: 'cash_on_delivery' as PaymentMethod,
+      title: 'Efectivo contra entrega',
+      desc: 'Paga en efectivo al recibir tu pedido en tu domicilio.',
+      enabled:
+        fulfillmentMethod === 'delivery' && tenant?.paymentMethods.cash_on_delivery !== false,
+    },
+    {
+      id: 'pay_in_store' as PaymentMethod,
+      title: 'Pago en sucursal',
+      desc: 'Paga directamente al recoger tu pedido en tienda.',
+      enabled: fulfillmentMethod === 'pickup' && tenant?.paymentMethods.pay_in_store !== false,
+    },
+  ].filter((opt) => opt.enabled);
+
+  const canPlaceOrder = activeStep === 'placeOrder' && !submitting;
+
+  const summaryContent = (
+    <div className="space-y-4">
+      <ul className="divide-y divide-gray-200 text-sm">
+        {cart.items.map((item) => (
+          <li key={item.id} className="flex justify-between gap-2 py-2.5">
+            <div className="min-w-0">
+              <p className="truncate font-medium text-neutral-900 dark:text-neutral-100">
+                {item.quantity}× {item.name}
+              </p>
+              {item.variationAttributes && (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {Object.values(item.variationAttributes).join(' / ')}
+                </p>
+              )}
+            </div>
+            <span className="flex-none font-medium text-neutral-900 dark:text-neutral-100">
+              {item.formattedLineTotal}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <dl className="space-y-2 border-t border-neutral-200 pt-3 text-sm dark:border-white/10">
+        <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
+          <dt>Subtotal</dt>
+          <dd>{cart.totals.formattedSubtotal}</dd>
+        </div>
+        {cart.totals.discountCents > 0 && (
+          <div className="flex justify-between text-green-700">
+            <dt>
+              Descuento
+              {cart.appliedCouponCodes.length > 0 ? ` (${cart.appliedCouponCodes.join(', ')})` : ''}
+            </dt>
+            <dd>-{cart.totals.formattedDiscount}</dd>
+          </div>
+        )}
+        <div className="flex justify-between border-t border-neutral-200 pt-3 text-base font-bold text-neutral-900 dark:border-neutral-800 dark:text-neutral-100">
+          <dt>Total</dt>
+          <dd>{cart.totals.formattedTotal}</dd>
+        </div>
+      </dl>
+
+      <button
+        type="button"
+        disabled={!canPlaceOrder}
+        onClick={handlePlaceOrder}
+        className="w-full rounded-full px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+      >
+        {submitting
+          ? 'Confirmando pedido...'
+          : activeStep === 'placeOrder'
+            ? 'Confirmar pedido'
+            : 'Completa los pasos para confirmar'}
+      </button>
+    </div>
+  );
+
   return (
-    <section className="space-y-6">
-      <div className="flex items-center justify-between">
+    <section className="mx-auto w-full max-w-6xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Finalizar pedido</h1>
-          <p className="text-xs text-gray-500">
-            Compra rápida sin registro · Guardamos tus datos en este dispositivo para futuras compras.
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
+            Finalizar pedido
+          </h1>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            Compra rápida sin registro · Guardamos tus datos en este dispositivo para futuras
+            compras.
           </p>
         </div>
-        <Link to="/cart" className="text-sm text-gray-600 underline hover:text-gray-900">
+        <Link
+          to="/cart"
+          className="text-sm text-neutral-600 underline hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"
+        >
           Editar carrito
         </Link>
       </div>
 
-      {error && (
+      {/* Stepper superior de progreso estilo SFRA */}
+      <nav
+        aria-label="Progreso del checkout"
+        className="rounded-2xl border border-neutral-200 bg-white px-4 py-3 dark:border-white/10 dark:bg-neutral-900"
+      >
+        <ol className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 sm:text-sm">
+          {STEPS.map((step) => {
+            const isActive = activeStep === step.id;
+            const isDone = completedSteps[step.id] && !isActive;
+            return (
+              <li
+                key={step.id}
+                className={`flex items-center justify-center gap-1.5 font-medium ${
+                  isActive
+                    ? 'font-semibold text-neutral-900 dark:text-white'
+                    : isDone
+                      ? 'text-green-700 dark:text-green-400'
+                      : 'text-neutral-400 dark:text-neutral-500'
+                }`}
+              >
+                <span
+                  className={`flex h-5 w-5 flex-none items-center justify-center rounded-full text-[11px] font-bold ${
+                    isActive
+                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                      : isDone
+                        ? 'bg-green-600 text-white'
+                        : 'bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400'
+                  }`}
+                >
+                  {isDone ? '✓' : step.num}
+                </span>
+                <span className="truncate">{step.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      {/* Resumen colapsable arriba en móvil */}
+      <div className="rounded-2xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileSummaryOpen((o) => !o)}
+          aria-expanded={mobileSummaryOpen}
+          className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold text-neutral-900 dark:text-neutral-100"
+        >
+          <span>
+            Resumen ({cart.itemCount} {cart.itemCount === 1 ? 'artículo' : 'artículos'})
+          </span>
+          <span>
+            {cart.totals.formattedTotal} {mobileSummaryOpen ? '▴' : '▾'}
+          </span>
+        </button>
+        {mobileSummaryOpen && (
+          <div className="border-t border-neutral-200 p-4 dark:border-neutral-800">
+            {summaryContent}
+          </div>
+        )}
+      </div>
+
+      {(error || stepError) && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
+          {error ?? stepError}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="grid gap-8 lg:grid-cols-[1fr_360px]">
-        <div className="space-y-6">
-          {/* 1. Datos de contacto */}
-          <fieldset className="space-y-4 rounded-2xl border border-gray-200 bg-white p-5">
-            <legend className="px-1 text-base font-semibold text-gray-900">
-              1. Datos de contacto
-            </legend>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Columna izquierda: 4 pasos progresivos */}
+        <div className="min-w-0 space-y-4 lg:col-span-8">
+          {/* ===============================================================
+              PASO 1: DATOS DE CONTACTO
+             =============================================================== */}
+          {activeStep === 'customer' ? (
+            <form
+              onSubmit={handleContinueFromCustomer}
+              className="space-y-4 rounded-2xl border-2 border-neutral-900 bg-white p-5 shadow-sm dark:border-white dark:bg-neutral-900"
+            >
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-900 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+                  1
+                </span>
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">Datos de contacto</h2>
+              </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm">
+                  <span className="font-medium text-neutral-700 dark:text-neutral-300">Nombre completo *</span>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => {
+                      setStepError(null);
+                      setCustomerName(e.target.value);
+                    }}
+                    placeholder="Ej. María López"
+                    className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                  />
+                </label>
+
+                <label className="block text-sm">
+                  <span className="font-medium text-neutral-700 dark:text-neutral-300">Teléfono / WhatsApp *</span>
+                  <input
+                    type="tel"
+                    required
+                    value={customerPhone}
+                    onChange={(e) => {
+                      setStepError(null);
+                      setCustomerPhone(e.target.value);
+                    }}
+                    placeholder="Ej. 55 1234 5678"
+                    className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                  />
+                </label>
+              </div>
+
               <label className="block text-sm">
-                <span className="font-medium text-gray-700">Nombre completo *</span>
+                <span className="font-medium text-neutral-700 dark:text-neutral-300">Correo electrónico (opcional)</span>
                 <input
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Ej. María López"
-                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  placeholder="tu@correo.com"
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
                 />
               </label>
 
-              <label className="block text-sm">
-                <span className="font-medium text-gray-700">Teléfono / WhatsApp *</span>
-                <input
-                  type="tel"
-                  required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="Ej. 55 1234 5678"
-                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                />
-              </label>
+              <button
+                type="submit"
+                disabled={!isCustomerValid}
+                className="w-full rounded-full px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+                style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+              >
+                Continuar a entrega
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-start justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-green-600 text-xs font-bold text-white">
+                  ✓
+                </span>
+                <div className="text-sm">
+                  <p className="font-semibold text-neutral-900 dark:text-neutral-100">1. Datos de contacto</p>
+                  <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                    {customerName} · {customerPhone}
+                  </p>
+                  {customerEmail && <p className="text-xs text-neutral-500 dark:text-neutral-400">{customerEmail}</p>}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleEditStep('customer')}
+                className="text-xs font-semibold text-neutral-900 underline hover:opacity-75 dark:text-neutral-100"
+              >
+                Editar
+              </button>
             </div>
+          )}
 
-            <label className="block text-sm">
-              <span className="font-medium text-gray-700">Correo electrónico (opcional)</span>
-              <input
-                type="email"
-                value={customerEmail}
-                onChange={(e) => setCustomerEmail(e.target.value)}
-                placeholder="tu@correo.com"
-                className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-              />
-            </label>
-          </fieldset>
+          {/* ===============================================================
+              PASO 2: ENTREGA (SHIPPING / PICKUP)
+             =============================================================== */}
+          {activeStep === 'shipping' ? (
+            <form
+              onSubmit={handleContinueFromShipping}
+              className="space-y-4 rounded-2xl border-2 border-neutral-900 bg-white p-5 shadow-sm dark:border-white dark:bg-neutral-900"
+            >
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-900 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+                  2
+                </span>
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">Método de entrega</h2>
+              </div>
 
-          {/* 2. Método de entrega */}
-          <fieldset className="space-y-4 rounded-2xl border border-gray-200 bg-white p-5">
-            <legend className="px-1 text-base font-semibold text-gray-900">
-              2. Método de entrega
-            </legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {tenant?.pickupEnabled !== false && (
+                  <label
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
+                      fulfillmentMethod === 'pickup'
+                        ? 'border-neutral-900 bg-neutral-100 dark:border-white dark:bg-neutral-800'
+                        : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-white/15 dark:bg-neutral-900 dark:hover:border-white/30'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="fulfillment"
+                      value="pickup"
+                      checked={fulfillmentMethod === 'pickup'}
+                      onChange={() => {
+                        setStepError(null);
+                        setFulfillmentMethod('pickup');
+                      }}
+                      className="mt-1 accent-gray-900"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                        Recoger en tienda
+                      </span>
+                      <span className="text-xs text-neutral-500 dark:text-neutral-400">Sin costo de envío</span>
+                    </div>
+                  </label>
+                )}
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              {tenant?.pickupEnabled !== false && (
-                <label
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
-                    fulfillmentMethod === 'pickup'
-                      ? 'border-gray-900 bg-gray-50'
-                      : 'border-gray-200 hover:border-gray-400'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="fulfillment"
-                    value="pickup"
-                    checked={fulfillmentMethod === 'pickup'}
-                    onChange={() => setFulfillmentMethod('pickup')}
-                    className="mt-1 accent-gray-900"
-                  />
-                  <div>
-                    <span className="block text-sm font-semibold text-gray-900">
-                      Recoger en tienda
-                    </span>
-                    <span className="text-xs text-gray-500">Sin costo de envío</span>
-                  </div>
-                </label>
-              )}
-
-              {tenant?.deliveryEnabled !== false && (
-                <label
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
-                    fulfillmentMethod === 'delivery'
-                      ? 'border-gray-900 bg-gray-50'
-                      : 'border-gray-200 hover:border-gray-400'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="fulfillment"
-                    value="delivery"
-                    checked={fulfillmentMethod === 'delivery'}
-                    onChange={() => setFulfillmentMethod('delivery')}
-                    className="mt-1 accent-gray-900"
-                  />
-                  <div>
-                    <span className="block text-sm font-semibold text-gray-900">
-                      Envío a domicilio
-                    </span>
-                    <span className="text-xs text-gray-500">Entrega en tu dirección</span>
-                  </div>
-                </label>
-              )}
-            </div>
-
-            {fulfillmentMethod === 'pickup' && formattedStoreAddress && (
-              <div className="rounded-xl bg-gray-50 p-3.5 text-sm text-gray-700">
-                <p className="font-medium text-gray-900">Punto de entrega:</p>
-                <p className="mt-0.5">{formattedStoreAddress}</p>
-                {storeAddr?.reference && (
-                  <p className="mt-0.5 text-xs text-gray-500">{storeAddr.reference}</p>
+                {tenant?.deliveryEnabled !== false && (
+                  <label
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
+                      fulfillmentMethod === 'delivery'
+                        ? 'border-neutral-900 bg-neutral-100 dark:border-white dark:bg-neutral-800'
+                        : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-white/15 dark:bg-neutral-900 dark:hover:border-white/30'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="fulfillment"
+                      value="delivery"
+                      checked={fulfillmentMethod === 'delivery'}
+                      onChange={() => {
+                        setStepError(null);
+                        setFulfillmentMethod('delivery');
+                      }}
+                      className="mt-1 accent-gray-900"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                        Envío a domicilio
+                      </span>
+                      <span className="text-xs text-neutral-500 dark:text-neutral-400">Entrega en tu dirección</span>
+                    </div>
+                  </label>
                 )}
               </div>
-            )}
 
-            {fulfillmentMethod === 'delivery' && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-sm sm:col-span-2">
-                  <span className="font-medium text-gray-700">Calle y número *</span>
-                  <input
-                    type="text"
-                    required
-                    value={address.street}
-                    onChange={(e) => setAddress({ ...address, street: e.target.value })}
-                    placeholder="Calle, número exterior e interior"
-                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block text-sm">
-                  <span className="font-medium text-gray-700">Colonia</span>
-                  <input
-                    type="text"
-                    value={address.neighborhood ?? ''}
-                    onChange={(e) => setAddress({ ...address, neighborhood: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block text-sm">
-                  <span className="font-medium text-gray-700">Código postal *</span>
-                  <input
-                    type="text"
-                    required
-                    value={address.postalCode}
-                    onChange={(e) => setAddress({ ...address, postalCode: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block text-sm">
-                  <span className="font-medium text-gray-700">Ciudad *</span>
-                  <input
-                    type="text"
-                    required
-                    value={address.city}
-                    onChange={(e) => setAddress({ ...address, city: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block text-sm">
-                  <span className="font-medium text-gray-700">Estado *</span>
-                  <input
-                    type="text"
-                    required
-                    value={address.state}
-                    onChange={(e) => setAddress({ ...address, state: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block text-sm sm:col-span-2">
-                  <span className="font-medium text-gray-700">Referencias (opcional)</span>
-                  <input
-                    type="text"
-                    value={address.reference ?? ''}
-                    onChange={(e) => setAddress({ ...address, reference: e.target.value })}
-                    placeholder="Entre calles, color de fachada, horario..."
-                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </label>
-              </div>
-            )}
-          </fieldset>
-
-          {/* 3. Método de pago */}
-          <fieldset className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5">
-            <legend className="px-1 text-base font-semibold text-gray-900">
-              3. Método de pago
-            </legend>
-
-            {[
-              {
-                id: 'bank_transfer' as PaymentMethod,
-                title: 'Transferencia bancaria (SPEI)',
-                desc: 'Te mostraremos la CLABE al confirmar para enviar tu comprobante por WhatsApp.',
-                enabled: tenant?.paymentMethods.bank_transfer !== false,
-              },
-              {
-                id: 'cash_on_delivery' as PaymentMethod,
-                title: 'Efectivo contra entrega',
-                desc: 'Paga en efectivo al recibir tu pedido.',
-                enabled: tenant?.paymentMethods.cash_on_delivery !== false,
-              },
-              {
-                id: 'pay_in_store' as PaymentMethod,
-                title: 'Pago en sucursal',
-                desc: 'Paga directamente al recoger tu pedido en tienda.',
-                enabled: tenant?.paymentMethods.pay_in_store !== false,
-              },
-            ]
-              .filter((option) => option.enabled)
-              .map((option) => (
-                <label
-                  key={option.id}
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
-                    paymentMethod === option.id
-                      ? 'border-gray-900 bg-gray-50'
-                      : 'border-gray-200 hover:border-gray-400'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    value={option.id}
-                    checked={paymentMethod === option.id}
-                    onChange={() => setPaymentMethod(option.id)}
-                    className="mt-1 accent-gray-900"
-                  />
-                  <div>
-                    <span className="block text-sm font-semibold text-gray-900">
-                      {option.title}
-                    </span>
-                    <span className="text-xs text-gray-500">{option.desc}</span>
-                  </div>
-                </label>
-              ))}
-
-            <label className="block pt-2 text-sm">
-              <span className="font-medium text-gray-700">Notas del pedido (opcional)</span>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Instrucciones adicionales para el comercio..."
-                className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-              />
-            </label>
-          </fieldset>
-        </div>
-
-        {/* Resumen lateral */}
-        <aside className="h-fit space-y-4 rounded-2xl border border-gray-200 bg-gray-50 p-5">
-          <h2 className="text-lg font-semibold text-gray-900">Resumen</h2>
-
-          <ul className="divide-y divide-gray-200 text-sm">
-            {cart.items.map((item) => (
-              <li key={item.id} className="flex justify-between gap-2 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-gray-900">
-                    {item.quantity}× {item.name}
+              {fulfillmentMethod === 'pickup' && formattedStoreAddress && (
+                <div className="rounded-xl bg-neutral-50 p-3.5 text-sm text-neutral-700 dark:bg-neutral-800/70 dark:text-neutral-300">
+                  <p className="font-medium text-neutral-900 dark:text-neutral-100">
+                    Punto de entrega:
                   </p>
-                  {item.variationAttributes && (
-                    <p className="text-xs text-gray-500">
-                      {Object.values(item.variationAttributes).join(' / ')}
+                  <p className="mt-0.5">{formattedStoreAddress}</p>
+                  {storeAddr?.reference && (
+                    <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                      {storeAddr.reference}
                     </p>
                   )}
                 </div>
-                <span className="flex-none font-medium text-gray-900">
-                  {item.formattedLineTotal}
+              )}
+
+              {fulfillmentMethod === 'delivery' && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-sm sm:col-span-2">
+                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Calle y número *</span>
+                    <input
+                      type="text"
+                      required
+                      value={address.street}
+                      onChange={(e) => setAddress({ ...address, street: e.target.value })}
+                      placeholder="Calle, número exterior e interior"
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                    />
+                  </label>
+
+                  <label className="block text-sm">
+                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Colonia</span>
+                    <input
+                      type="text"
+                      value={address.neighborhood ?? ''}
+                      onChange={(e) => setAddress({ ...address, neighborhood: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                    />
+                  </label>
+
+                  <label className="block text-sm">
+                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Código postal *</span>
+                    <input
+                      type="text"
+                      required
+                      value={address.postalCode}
+                      onChange={(e) => setAddress({ ...address, postalCode: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                    />
+                  </label>
+
+                  <label className="block text-sm">
+                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Ciudad *</span>
+                    <input
+                      type="text"
+                      required
+                      value={address.city}
+                      onChange={(e) => setAddress({ ...address, city: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                    />
+                  </label>
+
+                  <label className="block text-sm">
+                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Estado *</span>
+                    <input
+                      type="text"
+                      required
+                      value={address.state}
+                      onChange={(e) => setAddress({ ...address, state: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                    />
+                  </label>
+
+                  <label className="block text-sm sm:col-span-2">
+                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Referencias (opcional)</span>
+                    <input
+                      type="text"
+                      value={address.reference ?? ''}
+                      onChange={(e) => setAddress({ ...address, reference: e.target.value })}
+                      placeholder="Entre calles, color de fachada, horario..."
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={!isShippingValid}
+                className="w-full rounded-full px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+                style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+              >
+                Continuar a pago
+              </button>
+            </form>
+          ) : completedSteps.shipping ? (
+            <div className="flex items-start justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-green-600 text-xs font-bold text-white">
+                  ✓
                 </span>
-              </li>
-            ))}
-          </ul>
-
-          <dl className="space-y-2 border-t border-gray-200 pt-3 text-sm">
-            <div className="flex justify-between text-gray-600">
-              <dt>Subtotal</dt>
-              <dd>{cart.totals.formattedSubtotal}</dd>
-            </div>
-            {cart.totals.discountCents > 0 && (
-              <div className="flex justify-between text-green-700">
-                <dt>
-                  Descuento
-                  {cart.appliedCouponCodes.length > 0
-                    ? ` (${cart.appliedCouponCodes.join(', ')})`
-                    : ''}
-                </dt>
-                <dd>-{cart.totals.formattedDiscount}</dd>
+                <div className="text-sm">
+                  <p className="font-semibold text-neutral-900 dark:text-neutral-100">
+                    2. Entrega:{' '}
+                    {fulfillmentMethod === 'pickup' ? 'Recoger en tienda' : 'Envío a domicilio'}
+                  </p>
+                  <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                    {fulfillmentMethod === 'pickup'
+                      ? formattedStoreAddress || 'Sucursal principal'
+                      : formattedDeliveryAddress}
+                  </p>
+                </div>
               </div>
-            )}
-            <div className="flex justify-between border-t border-gray-200 pt-3 text-base font-bold text-gray-900">
-              <dt>Total</dt>
-              <dd>{cart.totals.formattedTotal}</dd>
+              <button
+                type="button"
+                onClick={() => handleEditStep('shipping')}
+                className="text-xs font-semibold text-neutral-900 underline hover:opacity-75 dark:text-neutral-100"
+              >
+                Editar
+              </button>
             </div>
-          </dl>
+          ) : (
+            <div className="flex items-center gap-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 opacity-55 dark:border-neutral-800 dark:bg-neutral-900/60">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-200 text-xs font-bold text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+                2
+              </span>
+              <span className="text-sm font-semibold text-neutral-500 dark:text-neutral-400">Método de entrega</span>
+            </div>
+          )}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-full px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
-          >
-            {submitting ? 'Confirmando pedido...' : 'Confirmar pedido'}
-          </button>
+          {/* ===============================================================
+              PASO 3: PAGO (PAYMENT)
+             =============================================================== */}
+          {activeStep === 'payment' ? (
+            <form
+              onSubmit={handleContinueFromPayment}
+              className="space-y-4 rounded-2xl border-2 border-neutral-900 bg-white p-5 shadow-sm dark:border-white dark:bg-neutral-900"
+            >
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-900 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+                  3
+                </span>
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">Método de pago</h2>
+              </div>
+
+              <div className="space-y-2.5">
+                {paymentOptions.map((option) => (
+                  <label
+                    key={option.id}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
+                      paymentMethod === option.id
+                        ? 'border-neutral-900 bg-neutral-100 dark:border-white dark:bg-neutral-800'
+                        : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-white/15 dark:bg-neutral-900 dark:hover:border-white/30'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payment"
+                      value={option.id}
+                      checked={paymentMethod === option.id}
+                      onChange={() => setPaymentMethod(option.id)}
+                      className="mt-1 accent-gray-900"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                        {option.title}
+                      </span>
+                      <span className="text-xs text-neutral-500 dark:text-neutral-400">{option.desc}</span>
+                    </div>
+                  </label>
+                ))}
+              </div>
+
+              <label className="block text-sm">
+                <span className="font-medium text-neutral-700 dark:text-neutral-300">Notas del pedido (opcional)</span>
+                <textarea
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Instrucciones adicionales para el comercio..."
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                />
+              </label>
+
+              <button
+                type="submit"
+                className="w-full rounded-full px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 sm:w-auto"
+                style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+              >
+                Continuar a revisión
+              </button>
+            </form>
+          ) : completedSteps.payment ? (
+            <div className="flex items-start justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-green-600 text-xs font-bold text-white">
+                  ✓
+                </span>
+                <div className="text-sm">
+                  <p className="font-semibold text-neutral-900 dark:text-neutral-100">3. Método de pago</p>
+                  <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">{PAYMENT_LABELS[paymentMethod]}</p>
+                  {notes && <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">Notas: {notes}</p>}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleEditStep('payment')}
+                className="text-xs font-semibold text-neutral-900 underline hover:opacity-75 dark:text-neutral-100"
+              >
+                Editar
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 opacity-55 dark:border-neutral-800 dark:bg-neutral-900/60">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-200 text-xs font-bold text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+                3
+              </span>
+              <span className="text-sm font-semibold text-neutral-500 dark:text-neutral-400">Método de pago</span>
+            </div>
+          )}
+
+          {/* ===============================================================
+              PASO 4: CONFIRMAR PEDIDO (PLACE ORDER)
+             =============================================================== */}
+          {activeStep === 'placeOrder' ? (
+            <div className="space-y-4 rounded-2xl border-2 border-neutral-900 bg-white p-5 shadow-sm dark:border-white dark:bg-neutral-900">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-900 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+                  4
+                </span>
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">Revisar y confirmar pedido</h2>
+              </div>
+
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                Verifica que tu contacto, entrega y método de pago sean correctos. Al confirmar,
+                reservaremos tu inventario y generaremos tu enlace de WhatsApp listo para enviar al
+                comercio.
+              </p>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handlePlaceOrder}
+                className="w-full rounded-full px-6 py-3.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+              >
+                {submitting
+                  ? 'Confirmando pedido...'
+                  : `Confirmar pedido · ${cart.totals.formattedTotal}`}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 opacity-55 dark:border-neutral-800 dark:bg-neutral-900/60">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-200 text-xs font-bold text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+                4
+              </span>
+              <span className="text-sm font-semibold text-neutral-500 dark:text-neutral-400">Confirmar pedido</span>
+            </div>
+          )}
+        </div>
+
+        {/* Columna derecha fija (sticky) en desktop */}
+        <aside
+          style={{ top: 'calc(var(--storefront-header-height, 104px) + 1rem)' }}
+          className="hidden h-fit min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-white/10 dark:bg-neutral-900 lg:sticky lg:col-span-4 lg:block"
+        >
+          <h2 className="mb-3 text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+            Resumen
+          </h2>
+          {summaryContent}
         </aside>
-      </form>
+      </div>
     </section>
   );
 }

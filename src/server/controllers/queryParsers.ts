@@ -31,9 +31,19 @@ export function parseAttributeFilters(query: Record<string, unknown>): Record<st
   return result;
 }
 
-/** `attr_color=negro&attr_talla=m` → { color: 'negro', talla: 'm' } (primer valor de cada atributo). */
+const DIRECT_ATTRIBUTE_KEYS = new Set(['color', 'talla', 'sabor', 'presentacion', 'tamano']);
+
+/** `attr_color=negro&attr_talla=m` o `color=negro&talla=m` → { color: 'negro', talla: 'm' }. */
 export function parseAttributeSelection(query: Record<string, unknown>): Record<string, string> {
   const selection: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(query)) {
+    const lowerKey = key.toLowerCase();
+    if (!DIRECT_ATTRIBUTE_KEYS.has(lowerKey)) continue;
+    const value = firstString(raw)?.trim().toLowerCase();
+    if (value && SLUG_RE.test(value)) {
+      selection[lowerKey] = value;
+    }
+  }
   for (const [name, values] of Object.entries(parseAttributeFilters(query))) {
     selection[name] = values[0];
   }

@@ -1,4 +1,8 @@
 import type { NextFunction, Request, Response } from 'express';
+import {
+  DEFAULT_FOOTER_CONFIG,
+  DEFAULT_STOREFRONT_FEATURES,
+} from '../../shared/types/index.js';
 import { loadCatalogIndex } from '../engines/productEngine.js';
 
 /**
@@ -36,8 +40,23 @@ export async function getPublicTenant(
         slug: tenant.slug,
         name: tenant.name,
         branding: settings?.branding ?? {},
+        logoUrl: settings?.branding?.logoPath ?? null,
         faviconUrl: settings?.favicon_url ?? settings?.branding?.faviconPath ?? null,
         promoBanners: settings?.promo_banners ?? [],
+        storefrontFeatures: {
+          ...DEFAULT_STOREFRONT_FEATURES,
+          ...(settings?.storefront_features ?? {}),
+        },
+        minOrderQty: settings?.min_order_qty ?? 1,
+        maxOrderQty: settings?.max_order_qty ?? 10,
+        footerConfig: {
+          ...DEFAULT_FOOTER_CONFIG,
+          ...(settings?.footer_config ?? {}),
+          social_links: {
+            ...(settings?.footer_config?.social_links ?? {}),
+          },
+          business_hours: settings?.footer_config?.business_hours ?? [],
+        },
         categories,
         currency: settings?.currency ?? 'MXN',
         locale: settings?.locale ?? 'es-MX',

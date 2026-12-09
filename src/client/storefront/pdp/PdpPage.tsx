@@ -1,11 +1,11 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { getDisImageUrl } from '@shared/helpers/disImageHelper';
 import type { CartViewModel, MiniCartViewModel, ProductFull } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
 import { useCart, useTenant } from '../../core/store';
+import { QuantityStepper } from '../layout/QuantityStepper';
+import { PdpAccordion } from './PdpAccordion';
 import { ProductGallery } from './ProductGallery';
-import { ProductVideo } from './ProductVideo';
 import { recordRecentlyViewed } from './recentlyViewed';
 import { VariantSelector } from './VariantSelector';
 
@@ -33,13 +33,14 @@ export function PdpPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [quantity, setQuantity] = useState(1);
   const [addError, setAddError] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [belowFoldVisible, setBelowFoldVisible] = useState(false);
   const belowFoldRef = useRef<HTMLDivElement>(null);
   const { tenant } = useTenant();
-  const { syncCartCount, openMiniCart } = useCart();
+  const { syncCartCount, showCartToast } = useCart();
   const initialParams = useRef(searchParams);
   const requestId = useRef(0);
 
@@ -49,6 +50,20 @@ export function PdpPage() {
       recordRecentlyViewed(tenant.id, product);
     }
   }, [tenant?.id, product?.id]);
+
+  // Reiniciar / ajustar cantidad al cambiar de variante o límites del tenant
+  const minOrderQty = Math.max(1, tenant?.minOrderQty ?? 1);
+  const maxOrderQty = Math.max(minOrderQty, tenant?.maxOrderQty ?? 10);
+  const maxSelectableQty = product
+    ? product.inventory.perpetual
+      ? Math.min(maxOrderQty, 99)
+      : Math.min(maxOrderQty, product.inventory.ats)
+    : maxOrderQty;
+
+  useEffect(() => {
+    if (!product) return;
+    setQuantity(Math.min(minOrderQty, Math.max(1, maxSelectableQty)));
+  }, [product?.variantId, minOrderQty, maxSelectableQty]);
 
   // Cargar recomendaciones y reseñas solo cuando el usuario hace scroll hacia la zona inferior
   useEffect(() => {
@@ -83,9 +98,12 @@ export function PdpPage() {
     setLoading(true);
     setError(null);
 
+    const directAttrKeys = new Set(['color', 'talla', 'sabor', 'presentacion', 'tamano']);
     const preselected = new URLSearchParams();
     initialParams.current.forEach((value, key) => {
-      if (key.startsWith('attr_')) preselected.set(key, value);
+      if (key.startsWith('attr_') || directAttrKeys.has(key.toLowerCase())) {
+        preselected.set(key, value);
+      }
     });
 
     apiFetch<{ product: ProductFull }>(`/product/${encodeURIComponent(slug)}`, {
@@ -142,11 +160,11 @@ export function PdpPage() {
   if (loading && !product) {
     return (
       <div className="grid animate-pulse gap-8 md:grid-cols-2" aria-busy="true">
-        <div className="aspect-square rounded-2xl bg-gray-100" />
+        <div className="aspect-square rounded-2xl bg-neutral-100 dark:bg-neutral-900" />
         <div className="space-y-4">
-          <div className="h-8 w-3/4 rounded bg-gray-100" />
-          <div className="h-6 w-1/3 rounded bg-gray-100" />
-          <div className="h-24 rounded bg-gray-100" />
+          <div className="h-8 w-3/4 rounded bg-neutral-100 dark:bg-neutral-900" />
+          <div className="h-6 w-1/3 rounded bg-neutral-100 dark:bg-neutral-900" />
+          <div className="h-24 rounded bg-neutral-100 dark:bg-neutral-900" />
         </div>
       </div>
     );
@@ -155,9 +173,14 @@ export function PdpPage() {
   if (error && !product) {
     return (
       <div role="alert" className="mx-auto max-w-md space-y-3 py-16 text-center">
-        <h1 className="text-xl font-bold text-gray-900">Producto no disponible</h1>
-        <p className="text-sm text-gray-600">{error}</p>
-        <Link to="/" className="inline-block text-sm font-medium text-gray-900 underline">
+        <h1 className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
+          Producto no disponible
+        </h1>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">{error}</p>
+        <Link
+          to="/"
+          className="inline-block text-sm font-medium text-neutral-900 underline dark:text-neutral-100"
+        >
           Volver al catálogo
         </Link>
       </div>
@@ -169,7 +192,8 @@ export function PdpPage() {
   const hasBuyableVariant =
     product.productType === 'standard' ||
     (Boolean(product.variantId) && product.variantId !== product.id);
-  const canAddToCart = hasBuyableVariant && product.inventory.inStock && !updating && !adding;
+  const effectiveStockAvailable = product.inventory.inStock && maxSelectableQty >= minOrderQty;
+  const canAddToCart = hasBuyableVariant && effectiveStockAvailable && !updating && !adding;
 
   const handleAddToCart = async () => {
     if (!canAddToCart) {
@@ -190,13 +214,14 @@ export function PdpPage() {
           method: 'POST',
           body: JSON.stringify({
             productId: product.variantId,
-            quantity: 1,
+            quantity,
           }),
         }
       );
       syncCartCount(response.miniCart.itemCount);
       setAddedFeedback(true);
-      openMiniCart();
+      const plural = quantity === 1 ? 'agregado' : 'agregados';
+      showCartToast(undefined, `${quantity} × ${product.name} ${plural} al carrito`);
     } catch (err) {
       setAddError(err instanceof Error ? err.message : 'No se pudo agregar al carrito');
     } finally {
@@ -210,11 +235,10 @@ export function PdpPage() {
       ? Math.round((1 - price.effectivePriceCents / price.listPriceCents) * 100)
       : 0;
   const category = product.categories[0];
-  const poster = getDisImageUrl(product.gallery[0]?.path ?? product.imagePath, 'pdp');
 
   return (
     <article className="space-y-6">
-      <nav aria-label="Breadcrumb" className="text-xs text-gray-500">
+      <nav aria-label="Breadcrumb" className="text-xs text-neutral-500 dark:text-neutral-400">
         <Link to="/" className="hover:underline">
           Catálogo
         </Link>
@@ -227,37 +251,58 @@ export function PdpPage() {
           </>
         )}
         {' / '}
-        <span className="text-gray-700">{product.name}</span>
+        <span className="text-neutral-700 dark:text-neutral-200">{product.name}</span>
       </nav>
 
       <div className="grid gap-8 md:grid-cols-2">
-        <div className="space-y-4">
-          <ProductGallery gallery={product.gallery} alt={product.name} />
-          {product.videoUrl && <ProductVideo src={product.videoUrl} poster={poster} title={product.name} />}
+        <div>
+          <ProductGallery
+            gallery={product.gallery}
+            videoUrl={product.videoUrl}
+            alt={product.name}
+          />
         </div>
 
         <div className={`space-y-5 transition-opacity ${updating ? 'opacity-60' : ''}`} aria-busy={updating}>
           <div>
-            {product.brand && <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{product.brand}</p>}
-            <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">{product.name}</h1>
-            <p className="mt-1 text-xs text-gray-400">SKU: {product.sku}</p>
+            {product.brand && (
+              <p className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                {product.brand}
+              </p>
+            )}
+            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 sm:text-3xl">
+              {product.name}
+            </h1>
+            <p className="mt-1 text-xs text-neutral-400 dark:text-neutral-500">SKU: {product.sku}</p>
           </div>
 
           <div className="flex flex-wrap items-baseline gap-3">
-            <span className={`text-3xl font-bold ${price.onSale ? 'text-red-600' : 'text-gray-900'}`}>
+            <span
+              className={`text-3xl font-bold ${
+                price.onSale
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-neutral-900 dark:text-neutral-100'
+              }`}
+            >
               {price.formattedEffectivePrice}
             </span>
             {price.onSale && price.formattedListPrice && (
               <>
-                <s className="text-lg text-gray-400">{price.formattedListPrice}</s>
-                <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
+                <s className="text-lg text-neutral-400 dark:text-neutral-500">
+                  {price.formattedListPrice}
+                </s>
+                <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
                   -{discount}%
                 </span>
               </>
             )}
           </div>
 
-          {product.shortDescription && <p className="text-sm text-gray-600">{product.shortDescription}</p>}
+          {product.shortDescription && (
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              {product.shortDescription}
+            </p>
+          )}
 
           {product.attributes.length > 0 && (
             <VariantSelector groups={product.attributes} disabled={updating} onSelect={handleSelect} />
@@ -277,29 +322,52 @@ export function PdpPage() {
             </p>
           )}
 
-          <button
-            type="button"
-            disabled={!canAddToCart}
-            onClick={handleAddToCart}
-            className="w-full rounded-full px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
-          >
-            {adding
-              ? 'Agregando...'
-              : !hasBuyableVariant
-                ? 'Selecciona una variante'
-                : product.inventory.inStock
-                  ? 'Agregar al carrito'
-                  : 'Agotado'}
-          </button>
+          <div className="flex items-center gap-3">
+            {/* Stepper compacto de cantidad con <select> desplegable en el centro */}
+            <QuantityStepper
+              value={quantity}
+              min={minOrderQty}
+              max={effectiveStockAvailable ? maxSelectableQty : 0}
+              disabled={!effectiveStockAvailable || adding || updating}
+              size="md"
+              label="Cantidad"
+              onChange={(nextQty) => setQuantity(nextQty)}
+            />
+
+            <button
+              type="button"
+              disabled={!canAddToCart}
+              onClick={handleAddToCart}
+              className="h-12 flex-1 rounded-full px-6 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+            >
+              {adding
+                ? 'Agregando...'
+                : !hasBuyableVariant
+                  ? 'Selecciona una variante'
+                  : effectiveStockAvailable
+                    ? 'Agregar al carrito'
+                    : 'Agotado'}
+            </button>
+          </div>
+          {effectiveStockAvailable && (minOrderQty > 1 || maxOrderQty < 99) && (
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              {minOrderQty > 1 ? `Mínimo ${minOrderQty} · ` : ''}
+              Máximo {maxSelectableQty} por pedido
+            </p>
+          )}
 
           {product.description && (
-            <div className="border-t border-gray-100 pt-5">
-              <h2 className="mb-2 text-sm font-semibold text-gray-900">Descripción</h2>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-gray-600">
-                {product.description}
-              </p>
-            </div>
+            <PdpAccordion
+              sections={[
+                {
+                  id: 'description',
+                  title: 'Descripción',
+                  defaultOpenDesktop: true,
+                  content: <p className="whitespace-pre-line">{product.description}</p>,
+                },
+              ]}
+            />
           )}
         </div>
       </div>
@@ -308,18 +376,26 @@ export function PdpPage() {
       <div ref={belowFoldRef} className="space-y-10 pt-4">
         {belowFoldVisible && (
           <Suspense fallback={null}>
-            {tenant?.id && (
-              <ProductRecommendations
-                tenantId={tenant.id}
+            {tenant?.id &&
+              (tenant.storefrontFeatures?.show_related_products !== false ||
+                tenant.storefrontFeatures?.show_recently_viewed !== false ||
+                tenant.storefrontFeatures?.show_bought_together !== false) && (
+                <ProductRecommendations
+                  tenantId={tenant.id}
+                  productId={product.id}
+                  slug={product.slug}
+                  showRelatedProducts={tenant.storefrontFeatures?.show_related_products !== false}
+                  showRecentlyViewed={tenant.storefrontFeatures?.show_recently_viewed !== false}
+                  showBoughtTogether={tenant.storefrontFeatures?.show_bought_together !== false}
+                />
+              )}
+            {tenant?.storefrontFeatures?.show_reviews !== false && (
+              <ReviewsSection
                 productId={product.id}
-                slug={product.slug}
+                productSlug={product.slug}
+                title="Opiniones sobre este producto"
               />
             )}
-            <ReviewsSection
-              productId={product.id}
-              productSlug={product.slug}
-              title="Opiniones sobre este producto"
-            />
           </Suspense>
         )}
       </div>

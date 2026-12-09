@@ -13,8 +13,11 @@ export function VariantSelector({ groups, disabled, onSelect }: VariantSelectorP
         const selected = group.values.find((v) => v.selected);
         return (
           <fieldset key={group.id} disabled={disabled}>
-            <legend className="mb-2 text-sm font-medium text-gray-900">
-              {group.label}: <span className="font-normal text-gray-600">{selected?.label}</span>
+            <legend className="mb-2 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+              {group.label}:{' '}
+              <span className="font-normal text-neutral-600 dark:text-neutral-400">
+                {selected?.label}
+              </span>
             </legend>
 
             <div className="flex flex-wrap gap-2">
@@ -32,7 +35,9 @@ export function VariantSelector({ groups, disabled, onSelect }: VariantSelectorP
                       title={`${value.label}${value.inStock ? '' : ' · agotado'}`}
                       onClick={() => onSelect(group.id, value.value)}
                       className={`relative h-9 w-9 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-30 ${
-                        value.selected ? 'ring-2 ring-gray-900 ring-offset-2' : 'border-gray-300 hover:border-gray-500'
+                        value.selected
+                          ? 'ring-2 ring-neutral-900 ring-offset-2 dark:ring-white dark:ring-offset-neutral-950'
+                          : 'border-neutral-300 hover:border-neutral-500 dark:border-white/25 dark:hover:border-white/50'
                       } ${value.inStock ? '' : 'opacity-40'}`}
                       style={{ backgroundColor: value.swatchHex ?? '#d1d5db' }}
                     >
@@ -51,11 +56,11 @@ export function VariantSelector({ groups, disabled, onSelect }: VariantSelectorP
                     aria-pressed={value.selected}
                     aria-label={`${value.label}${state}`}
                     onClick={() => onSelect(group.id, value.value)}
-                    className={`min-w-12 rounded-lg border px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-30 ${
-                      value.selected
-                        ? 'border-gray-900 bg-gray-900 text-white'
-                        : 'border-gray-300 bg-white text-gray-800 hover:border-gray-500'
-                    } ${value.inStock ? '' : 'line-through decoration-gray-400'}`}
+                      className={`min-w-12 rounded-lg border px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-30 ${
+                        value.selected
+                          ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
+                          : 'border-neutral-300 bg-white text-neutral-800 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500'
+                      } ${value.inStock ? '' : 'line-through decoration-neutral-400'}`}
                   >
                     {value.label}
                   </button>

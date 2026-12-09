@@ -15,6 +15,7 @@ export interface BuildCartOptions {
   currency?: string;
   locale?: string;
   shippingCents?: number;
+  maxOrderQty?: number;
 }
 
 export function buildEmptyCartViewModel(
@@ -58,6 +59,7 @@ export async function buildCartViewModel(
   const currency = options.currency ?? 'MXN';
   const locale = options.locale ?? 'es-MX';
   const baseShippingCents = Math.max(0, options.shippingCents ?? 0);
+  const maxOrderQty = options.maxOrderQty ?? 10;
 
   if (cart.items.length === 0) {
     return buildEmptyCartViewModel(cart.id, currency, locale, cart.fulfillmentMethod);
@@ -88,7 +90,9 @@ export async function buildCartViewModel(
       lineTotalCents,
       formattedUnitPrice: formatCurrency(unitPriceCents, currency, locale),
       formattedLineTotal: formatCurrency(lineTotalCents, currency, locale),
-      maxAvailable: inventory.perpetual ? null : inventory.ats,
+      maxAvailable: inventory.perpetual
+        ? maxOrderQty
+        : Math.min(maxOrderQty, inventory.ats),
       inStock: inventory.perpetual || inventory.ats >= storedItem.quantity,
       variationAttributes:
         Object.keys(product.variationAttributes).length > 0

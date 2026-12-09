@@ -1,11 +1,52 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 const DEV_TENANT_KEY = 'heccom.devTenant';
-const CART_SESSION_PREFIX = 'heccom.cartSession.';
+const CART_SESSION_PREFIX = 'heccom_cart_session_';
+const DEFAULT_LOCAL_TENANT = 'probiosaludable';
 
-function getCartSessionToken(): string | null {
+function isLocalHostname(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost');
+}
+
+/**
+ * En desarrollo (localhost) el tenant se toma de `*.localhost` o de `?tenant=` y se recuerda
+ * en sessionStorage para que persista al navegar o recargar (F5) en cualquier ruta.
+ */
+export function resolveDevTenantSlug(): string | null {
   if (typeof window === 'undefined') return null;
-  const scope = resolveDevTenantSlug() || window.location.hostname || 'default';
-  const key = `${CART_SESSION_PREFIX}${scope}`;
+
+  const { hostname, search } = window.location;
+  if (!isLocalHostname(hostname)) return null;
+
+  if (hostname.endsWith('.localhost')) {
+    const slug = hostname.slice(0, -'.localhost'.length).toLowerCase();
+    window.sessionStorage.setItem(DEV_TENANT_KEY, slug);
+    return slug;
+  }
+
+  const fromUrl = new URLSearchParams(search).get('tenant')?.trim().toLowerCase();
+  if (fromUrl) {
+    window.sessionStorage.setItem(DEV_TENANT_KEY, fromUrl);
+    return fromUrl;
+  }
+
+  const stored = window.sessionStorage.getItem(DEV_TENANT_KEY)?.trim().toLowerCase();
+  return stored || DEFAULT_LOCAL_TENANT;
+}
+
+/**
+ * Reutiliza siempre el mismo `x-cart-session` por tenant (`heccom_cart_session_${tenantSlug}`).
+ * Solo genera uno nuevo si no existe en localStorage.
+ */
+export function getCartSessionToken(explicitTenantSlug?: string): string | null {
+  if (typeof window === 'undefined') return null;
+
+  const tenantScope =
+    explicitTenantSlug?.trim().toLowerCase() ||
+    resolveDevTenantSlug() ||
+    window.location.hostname.toLowerCase() ||
+    'default';
+
+  const key = `${CART_SESSION_PREFIX}${tenantScope}`;
   let token = window.localStorage.getItem(key);
   if (!token) {
     token =
@@ -15,33 +56,6 @@ function getCartSessionToken(): string | null {
     window.localStorage.setItem(key, token);
   }
   return token;
-}
-
-function isLocalHostname(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost');
-}
-
-/**
- * En desarrollo (localhost) el tenant se toma de `*.localhost` o de `?tenant=` y se recuerda
- * en sessionStorage para que persista al navegar dentro de la SPA.
- */
-export function resolveDevTenantSlug(): string | null {
-  if (typeof window === 'undefined') return null;
-
-  const { hostname, search } = window.location;
-  if (!isLocalHostname(hostname)) return null;
-
-  if (hostname.endsWith('.localhost')) {
-    return hostname.slice(0, -'.localhost'.length);
-  }
-
-  const fromUrl = new URLSearchParams(search).get('tenant');
-  if (fromUrl) {
-    sessionStorage.setItem(DEV_TENANT_KEY, fromUrl);
-    return fromUrl;
-  }
-
-  return sessionStorage.getItem(DEV_TENANT_KEY);
 }
 
 export type QueryParams = URLSearchParams | Record<string, string | number | undefined | null>;
@@ -78,7 +92,7 @@ export async function apiFetch<T>(
     headers.set('x-tenant-slug', devTenant);
   }
 
-  const cartSession = getCartSessionToken();
+  const cartSession = getCartSessionToken(devTenant ?? undefined);
   if (cartSession && !headers.has('x-cart-session')) {
     headers.set('x-cart-session', cartSession);
   }

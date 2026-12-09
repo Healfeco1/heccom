@@ -131,6 +131,11 @@ export function getDisImageUrl(
     return buildMockImage(trimmed.slice('mock:'.length));
   }
 
+  // Activos locales estáticos servidos desde public/ (ej. /demo/fitnessqueenmx/...)
+  if (trimmed.startsWith('/demo/')) {
+    return trimmed;
+  }
+
   const profileConfig = DIS_PROFILES[profile];
   const params = new URLSearchParams({
     width: String(profileConfig.width),

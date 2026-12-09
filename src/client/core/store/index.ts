@@ -1,6 +1,10 @@
 import { createContext, useContext } from 'react';
 import type {
+  CartViewModel,
+  MiniCartViewModel,
   PromoBanner,
+  StorefrontFeatures,
+  TenantFooterConfig,
   TenantPaymentMethodsConfig,
   TenantStoreAddress,
 } from '@shared/types/index';
@@ -34,8 +38,13 @@ export interface PublicTenant {
     tagline?: string | null;
     logoPath?: string | null;
   };
+  logoUrl: string | null;
   faviconUrl: string | null;
   promoBanners: PromoBanner[];
+  storefrontFeatures: StorefrontFeatures;
+  minOrderQty: number;
+  maxOrderQty: number;
+  footerConfig: TenantFooterConfig;
   categories: Array<{ id: string; slug: string; name: string }>;
   currency: string;
   locale: string;
@@ -66,15 +75,27 @@ export function useTenant(): TenantState {
 // ---------------------------------------------------------------------------
 // Estado ligero del carrito (mantiene MiniCartDrawer aislado con React.lazy)
 // ---------------------------------------------------------------------------
+export interface CartToast {
+  id: number;
+  message: string;
+  productName?: string;
+}
+
 export interface CartContextValue {
   itemCount: number;
   refreshTick: number;
   miniCartOpen: boolean;
   miniCartMounted: boolean;
+  toast: CartToast | null;
   openMiniCart: () => void;
   closeMiniCart: () => void;
+  showCartToast: (productName?: string, message?: string) => void;
+  dismissCartToast: () => void;
   syncCartCount: (count: number) => void;
   refreshCartCount: () => Promise<void>;
+  removeItem: (
+    productId: string
+  ) => Promise<{ cart: CartViewModel; miniCart: MiniCartViewModel }>;
 }
 
 export const CartContext = createContext<CartContextValue>({
@@ -82,10 +103,16 @@ export const CartContext = createContext<CartContextValue>({
   refreshTick: 0,
   miniCartOpen: false,
   miniCartMounted: false,
+  toast: null,
   openMiniCart: () => undefined,
   closeMiniCart: () => undefined,
+  showCartToast: () => undefined,
+  dismissCartToast: () => undefined,
   syncCartCount: () => undefined,
   refreshCartCount: async () => undefined,
+  removeItem: async () => {
+    throw new Error('CartProvider no montado');
+  },
 });
 
 export function useCart(): CartContextValue {
