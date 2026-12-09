@@ -3,7 +3,15 @@ import {
   COLOR_HEX,
   formatAttributeValue,
 } from '../../shared/helpers/attributeDisplay.js';
-import type { Tenant, TenantSettings } from '../../shared/types/index.js';
+import type {
+  Campaign,
+  Coupon,
+  Promotion,
+  Tenant,
+  TenantBankDetails,
+  TenantSettings,
+  TenantStoreAddress,
+} from '../../shared/types/index.js';
 import type {
   CatalogCategory,
   CatalogInventory,
@@ -315,11 +323,25 @@ interface TenantConfig {
   primaryColor: string;
   accentColor: string;
   plpPageSize: number;
+  whatsappPhone: string;
+  notificationEmail: string;
+  bankDetails: TenantBankDetails;
+  storeAddress: TenantStoreAddress;
 }
 
-function buildTenantShell(cfg: TenantConfig): { tenant: Tenant; settings: TenantSettings } {
+function buildTenantShell(cfg: TenantConfig): {
+  tenant: Tenant;
+  settings: TenantSettings;
+  campaigns: Campaign[];
+  promotions: Promotion[];
+  coupons: Coupon[];
+} {
   const tenantId = seedUuid(`tenant:${cfg.slug}`);
   const created = '2026-01-01T00:00:00.000Z';
+  const campaignId = seedUuid(`${cfg.slug}:campaign:bienvenida`);
+  const promotionId = seedUuid(`${cfg.slug}:promotion:bienvenido10`);
+  const couponId = seedUuid(`${cfg.slug}:coupon:BIENVENIDO10`);
+
   return {
     tenant: {
       id: tenantId,
@@ -343,10 +365,10 @@ function buildTenantShell(cfg: TenantConfig): { tenant: Tenant; settings: Tenant
         logoPath: null,
         faviconPath: null,
       },
-      whatsapp_phone: null,
-      notification_email: null,
-      bank_details: {},
-      store_address: {},
+      whatsapp_phone: cfg.whatsappPhone,
+      notification_email: cfg.notificationEmail,
+      bank_details: cfg.bankDetails,
+      store_address: cfg.storeAddress,
       delivery_enabled: true,
       pickup_enabled: true,
       payment_methods: {
@@ -359,6 +381,45 @@ function buildTenantShell(cfg: TenantConfig): { tenant: Tenant; settings: Tenant
       created_at: created,
       updated_at: created,
     },
+    campaigns: [
+      {
+        id: campaignId,
+        tenant_id: tenantId,
+        name: 'Campaña de Bienvenida',
+        description: '10% de descuento en tu pedido con el cupón BIENVENIDO10',
+        is_active: true,
+        starts_at: '2026-01-01T00:00:00.000Z',
+        ends_at: '2028-12-31T23:59:59.000Z',
+      },
+    ],
+    promotions: [
+      {
+        id: promotionId,
+        tenant_id: tenantId,
+        campaign_id: campaignId,
+        name: '10% de descuento de bienvenida',
+        scope: 'order',
+        discount_type: 'percentage',
+        discount_value: 10,
+        min_order_cents: null,
+        exclusivity: 'none',
+        priority: 10,
+        is_active: true,
+      },
+    ],
+    coupons: [
+      {
+        id: couponId,
+        tenant_id: tenantId,
+        promotion_id: promotionId,
+        code: 'BIENVENIDO10',
+        max_redemptions: 1000,
+        redemptions_count: 0,
+        is_active: true,
+        starts_at: '2026-01-01T00:00:00.000Z',
+        ends_at: '2028-12-31T23:59:59.000Z',
+      },
+    ],
   };
 }
 
@@ -373,6 +434,22 @@ function buildProbiosaludable(): SeedTenantData {
     primaryColor: '#166534',
     accentColor: '#84cc16',
     plpPageSize: 12,
+    whatsappPhone: '5215512345601',
+    notificationEmail: 'pedidos@probiosaludable.heccom.mx',
+    bankDetails: {
+      bankName: 'BBVA México',
+      accountHolder: 'Probiosaludable MX',
+      clabe: '012180015432109876',
+      instructions: 'Envía tu comprobante por WhatsApp indicando tu número de orden.',
+    },
+    storeAddress: {
+      street: 'Av. Álvaro Obregón 142, Roma Norte',
+      city: 'Ciudad de México',
+      state: 'CDMX',
+      postalCode: '06700',
+      country: 'México',
+      reference: 'Local verde frente al parque, horario 10:00 a 19:00',
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Probiosaludable');
@@ -434,6 +511,22 @@ function buildFitnessQueen(): SeedTenantData {
     primaryColor: '#be185d',
     accentColor: '#111827',
     plpPageSize: 12,
+    whatsappPhone: '5213312345602',
+    notificationEmail: 'ventas@fitnessqueenmx.heccom.mx',
+    bankDetails: {
+      bankName: 'Santander México',
+      accountHolder: 'Fitness Queen MX',
+      clabe: '014320605544332211',
+      instructions: 'Coloca tu número de orden en el concepto de transferencia.',
+    },
+    storeAddress: {
+      street: 'Av. Chapultepec Sur 220, Col. Americana',
+      city: 'Guadalajara',
+      state: 'Jalisco',
+      postalCode: '44160',
+      country: 'México',
+      reference: 'Showroom planta alta, lunes a sábado 11:00 a 20:00',
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Fitness Queen MX');
@@ -501,6 +594,22 @@ function buildPartnerCo(): SeedTenantData {
     primaryColor: '#0f172a',
     accentColor: '#f97316',
     plpPageSize: 8,
+    whatsappPhone: '5218112345603',
+    notificationEmail: 'pedidos@partnerco.heccom.mx',
+    bankDetails: {
+      bankName: 'Banorte',
+      accountHolder: 'PartnerCo Suplementos',
+      clabe: '072580009988776655',
+      instructions: 'Tu pedido se prepara al recibir el comprobante por WhatsApp.',
+    },
+    storeAddress: {
+      street: 'Calz. del Valle 405, Del Valle',
+      city: 'San Pedro Garza García',
+      state: 'Nuevo León',
+      postalCode: '66220',
+      country: 'México',
+      reference: 'Plaza Central Local 8, horario 9:00 a 19:00',
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'PartnerCo');
@@ -618,6 +727,22 @@ function buildLuna(): SeedTenantData {
     primaryColor: '#92400e',
     accentColor: '#fbbf24',
     plpPageSize: 12,
+    whatsappPhone: '5215512345604',
+    notificationEmail: 'hola@luna.heccom.mx',
+    bankDetails: {
+      bankName: 'STP / Mercado Pago CLABE',
+      accountHolder: 'Luna Artesanal',
+      clabe: '646180112233445566',
+      instructions: 'Comparte tu comprobante por WhatsApp para coordinar la entrega.',
+    },
+    storeAddress: {
+      street: 'Calle Hidalgo 88, Centro',
+      city: 'Querétaro',
+      state: 'Querétaro',
+      postalCode: '76000',
+      country: 'México',
+      reference: 'Taller Luna, martes a domingo 10:00 a 18:00',
+    },
   };
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'Luna');

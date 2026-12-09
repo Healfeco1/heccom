@@ -1,7 +1,7 @@
 import type { CartViewModel, MiniCartViewModel } from '../../shared/types/index.js';
 
 /**
- * ViewModel skeleton ligero para el Mini Cart Drawer (`/api/cart/minicart`).
+ * ViewModel ligero para el Mini Cart Drawer (`/api/cart/minicart`).
  */
 export function buildMiniCartViewModel(cart: CartViewModel): MiniCartViewModel {
   return {

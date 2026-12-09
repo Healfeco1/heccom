@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getDisImageUrl } from '@shared/helpers/disImageHelper';
-import type { ProductFull } from '@shared/types/index';
+import type { CartViewModel, MiniCartViewModel, ProductFull } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
+import { useCart } from '../../core/store';
 import { ProductGallery } from './ProductGallery';
 import { ProductVideo } from './ProductVideo';
 import { VariantSelector } from './VariantSelector';
@@ -27,7 +28,11 @@ export function PdpPage() {
   const [product, setProduct] = useState<ProductFull | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addedFeedback, setAddedFeedback] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { syncCartCount, openMiniCart } = useCart();
   const initialParams = useRef(searchParams);
   const requestId = useRef(0);
 
@@ -73,6 +78,8 @@ export function PdpPage() {
 
     const current = ++requestId.current;
     setUpdating(true);
+    setAddError(null);
+    setAddedFeedback(false);
 
     apiFetch<{ product: ProductFull }>('/product/variation', { params })
       .then(({ product: data }) => {
@@ -119,6 +126,44 @@ export function PdpPage() {
   }
 
   if (!product) return null;
+
+  const hasBuyableVariant =
+    product.productType === 'standard' ||
+    (Boolean(product.variantId) && product.variantId !== product.id);
+  const canAddToCart = hasBuyableVariant && product.inventory.inStock && !updating && !adding;
+
+  const handleAddToCart = async () => {
+    if (!canAddToCart) {
+      if (!hasBuyableVariant) {
+        setAddError('Selecciona una combinación válida de variantes antes de agregar al carrito.');
+      }
+      return;
+    }
+
+    setAdding(true);
+    setAddError(null);
+    setAddedFeedback(false);
+
+    try {
+      const response = await apiFetch<{ cart: CartViewModel; miniCart: MiniCartViewModel }>(
+        '/cart/add',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            productId: product.variantId,
+            quantity: 1,
+          }),
+        }
+      );
+      syncCartCount(response.miniCart.itemCount);
+      setAddedFeedback(true);
+      openMiniCart();
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : 'No se pudo agregar al carrito');
+    } finally {
+      setAdding(false);
+    }
+  };
 
   const { price } = product;
   const discount =
@@ -181,20 +226,32 @@ export function PdpPage() {
 
           <StockLabel product={product} />
 
-          {error && (
+          {(error || addError) && (
             <p role="alert" className="text-sm text-red-600">
-              {error}
+              {addError ?? error}
+            </p>
+          )}
+
+          {addedFeedback && !addError && (
+            <p role="status" className="text-sm font-medium text-green-700">
+              Producto agregado a tu carrito.
             </p>
           )}
 
           <button
             type="button"
-            disabled
-            title="El carrito se habilita en la Fase 3"
-            className="w-full rounded-full px-6 py-3 text-sm font-semibold text-white opacity-50"
+            disabled={!canAddToCart}
+            onClick={handleAddToCart}
+            className="w-full rounded-full px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
           >
-            {product.inventory.inStock ? 'Agregar al carrito (próximamente)' : 'Agotado'}
+            {adding
+              ? 'Agregando...'
+              : !hasBuyableVariant
+                ? 'Selecciona una variante'
+                : product.inventory.inStock
+                  ? 'Agregar al carrito'
+                  : 'Agotado'}
           </button>
 
           {product.description && (

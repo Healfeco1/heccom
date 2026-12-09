@@ -1,21 +1,232 @@
+import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import type {
+  FulfillmentMethod,
+  Order,
+  OrderItem,
+  PaymentMethod,
+  PlaceOrderPayload,
+  PlaceOrderResult,
+  ShippingAddress,
+} from '../../shared/types/index.js';
+import {
+  clearCartAfterCheckout,
+  generateOrderNumber,
+  getActiveCart,
+  persistOrder,
+} from '../db/cartRepository.js';
+import { inventoryEngine } from '../engines/inventoryEngine.js';
+import { notificationEngine } from '../engines/notificationEngine.js';
+import { loadCatalogIndex } from '../engines/productEngine.js';
+import { promoEngine } from '../engines/promoEngine.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { buildCartViewModel } from '../models/cartModel.js';
+import { formatCurrency } from '../models/productTileModel.js';
+import { resolveCartSessionToken } from './cart.js';
+
+const ALLOWED_FULFILLMENT: FulfillmentMethod[] = ['pickup', 'delivery'];
+const ALLOWED_PAYMENT: PaymentMethod[] = [
+  'bank_transfer',
+  'cash_on_delivery',
+  'pay_in_store',
+  'stripe',
+  'mercadopago',
+];
+
+function validatePayload(body: unknown): PlaceOrderPayload {
+  const data = (body ?? {}) as Record<string, unknown>;
+  const customerName = typeof data.customerName === 'string' ? data.customerName.trim() : '';
+  const customerPhone = typeof data.customerPhone === 'string' ? data.customerPhone.trim() : '';
+  const customerEmail = typeof data.customerEmail === 'string' ? data.customerEmail.trim() : '';
+  const fulfillmentMethod = data.fulfillmentMethod as FulfillmentMethod;
+  const paymentMethod = data.paymentMethod as PaymentMethod;
+  const notes = typeof data.notes === 'string' ? data.notes.trim() : undefined;
+
+  if (!customerName) {
+    throw new AppError(400, 'CUSTOMER_NAME_REQUIRED', 'Ingresa tu nombre completo');
+  }
+  if (!customerPhone || customerPhone.replace(/[^\d]/g, '').length < 8) {
+    throw new AppError(400, 'CUSTOMER_PHONE_REQUIRED', 'Ingresa un teléfono de contacto válido');
+  }
+  if (!ALLOWED_FULFILLMENT.includes(fulfillmentMethod)) {
+    throw new AppError(400, 'INVALID_FULFILLMENT', 'Selecciona un método de entrega válido');
+  }
+  if (!ALLOWED_PAYMENT.includes(paymentMethod)) {
+    throw new AppError(400, 'INVALID_PAYMENT', 'Selecciona un método de pago válido');
+  }
+
+  let shippingAddress: ShippingAddress | null = null;
+  if (fulfillmentMethod === 'delivery') {
+    const rawAddr = (data.shippingAddress ?? {}) as Record<string, unknown>;
+    const street = typeof rawAddr.street === 'string' ? rawAddr.street.trim() : '';
+    const neighborhood = typeof rawAddr.neighborhood === 'string' ? rawAddr.neighborhood.trim() : undefined;
+    const city = typeof rawAddr.city === 'string' ? rawAddr.city.trim() : '';
+    const state = typeof rawAddr.state === 'string' ? rawAddr.state.trim() : '';
+    const postalCode = typeof rawAddr.postalCode === 'string' ? rawAddr.postalCode.trim() : '';
+    const reference = typeof rawAddr.reference === 'string' ? rawAddr.reference.trim() : undefined;
+
+    if (!street || !city || !state || !postalCode) {
+      throw new AppError(
+        400,
+        'SHIPPING_ADDRESS_REQUIRED',
+        'Completa calle, ciudad, estado y código postal para el envío a domicilio'
+      );
+    }
+    shippingAddress = { street, neighborhood, city, state, postalCode, reference };
+  }
+
+  return {
+    customerName,
+    customerPhone,
+    customerEmail,
+    fulfillmentMethod,
+    paymentMethod,
+    shippingAddress,
+    notes,
+  };
+}
 
 /**
  * POST /api/checkout/place-order — Equivalente SFRA CheckoutServices-PlaceOrder.
+ * Crea orden `pending_payment` (`ORD-YYYY-XXXX`), descuenta stock ATS atómicamente,
+ * limpia carrito y retorna el enlace prellenado de WhatsApp + datos bancarios si aplica.
  */
-export function placeOrder(req: Request, res: Response, next: NextFunction): void {
+export async function placeOrder(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   try {
-    if (!req.tenantId) {
+    if (!req.tenant || !req.tenantId || !req.tenantSettings) {
       throw new AppError(400, 'TENANT_REQUIRED', 'Contexto de tenant no resuelto');
     }
 
-    res.status(501).json({
-      error: {
-        code: 'NOT_IMPLEMENTED',
-        message: 'Endpoint Checkout place-order pendiente para Fase 2',
-      },
+    const tenant = req.tenant;
+    const tenantId = req.tenantId;
+    const settings = req.tenantSettings;
+    const payload = validatePayload(req.body);
+
+    if (payload.fulfillmentMethod === 'delivery' && !settings.delivery_enabled) {
+      throw new AppError(400, 'DELIVERY_DISABLED', 'Esta tienda no tiene habilitado el envío a domicilio');
+    }
+    if (payload.fulfillmentMethod === 'pickup' && !settings.pickup_enabled) {
+      throw new AppError(400, 'PICKUP_DISABLED', 'Esta tienda no tiene habilitado recoger en sucursal');
+    }
+
+    const sessionToken = resolveCartSessionToken(req);
+    const [cart, index] = await Promise.all([
+      getActiveCart(tenantId, sessionToken),
+      loadCatalogIndex(tenantId),
+    ]);
+
+    const cartView = await buildCartViewModel(cart, index, {
+      currency: settings.currency,
+      locale: settings.locale,
     });
+
+    if (cartView.items.length === 0) {
+      throw new AppError(400, 'CART_EMPTY', 'Tu carrito está vacío');
+    }
+
+    // 1. Descontar stock ATS de forma atómica
+    const stockLines = cartView.items.map((item) => ({
+      productId: item.productId,
+      sku: item.sku,
+      name: item.name,
+      quantity: item.quantity,
+    }));
+    await inventoryEngine.reserveStockBatch(tenantId, stockLines);
+
+    const now = new Date().toISOString();
+    const orderId = randomUUID();
+    const orderNumber = generateOrderNumber();
+
+    const orderItems: OrderItem[] = cartView.items.map((item) => ({
+      id: randomUUID(),
+      order_id: orderId,
+      product_id: item.productId,
+      sku: item.sku,
+      product_name: item.name,
+      quantity: item.quantity,
+      unit_price_cents: item.unitPriceCents,
+      line_total_cents: item.lineTotalCents,
+      variation_attributes: item.variationAttributes,
+    }));
+
+    const orderDraft: Order = {
+      id: orderId,
+      tenant_id: tenantId,
+      order_number: orderNumber,
+      status: 'pending_payment',
+      payment_status: 'pending',
+      payment_method: payload.paymentMethod,
+      fulfillment_method: payload.fulfillmentMethod,
+      customer_name: payload.customerName,
+      customer_email: payload.customerEmail ?? '',
+      customer_phone: payload.customerPhone,
+      shipping_address: payload.shippingAddress ?? null,
+      currency: settings.currency,
+      subtotal_cents: cartView.totals.subtotalCents,
+      discount_cents: cartView.totals.discountCents,
+      shipping_cents: cartView.totals.shippingCents,
+      total_cents: cartView.totals.totalCents,
+      applied_coupons: cartView.appliedCouponCodes,
+      notes: payload.notes ?? null,
+      created_at: now,
+      updated_at: now,
+      items: orderItems,
+    };
+
+    // 2. Persistir orden + snapshot inmutable en order_items (si falla, liberar stock)
+    let savedOrder: Order;
+    try {
+      savedOrder = await persistOrder(orderDraft, orderItems);
+    } catch (error) {
+      await inventoryEngine.releaseStockBatch(tenantId, stockLines).catch(() => undefined);
+      throw error;
+    }
+
+    // 3. Registrar uso de cupones y limpiar carrito
+    await Promise.all([
+      promoEngine.recordCouponRedemptions(tenantId, cartView.appliedCouponCodes),
+      clearCartAfterCheckout(cart),
+    ]);
+
+    // 4. Construir enlace WhatsApp y disparar hooks de notificación al vendedor
+    const whatsappMessage = notificationEngine.buildOrderWhatsAppMessage(
+      savedOrder,
+      tenant,
+      settings
+    );
+    const whatsappUrl = settings.whatsapp_phone
+      ? notificationEngine.buildWhatsAppOrderUrl(settings.whatsapp_phone, whatsappMessage)
+      : null;
+
+    await notificationEngine.notifyNewOrder({
+      tenant,
+      settings,
+      order: savedOrder,
+    });
+
+    const currency = settings.currency;
+    const locale = settings.locale;
+    const result: PlaceOrderResult = {
+      order: savedOrder,
+      formattedTotals: {
+        subtotal: formatCurrency(savedOrder.subtotal_cents, currency, locale),
+        discount: formatCurrency(savedOrder.discount_cents, currency, locale),
+        shipping: formatCurrency(savedOrder.shipping_cents, currency, locale),
+        total: formatCurrency(savedOrder.total_cents, currency, locale),
+      },
+      whatsappUrl,
+      whatsappMessage,
+      bankDetails:
+        savedOrder.payment_method === 'bank_transfer' ? settings.bank_details : null,
+      storeAddress:
+        savedOrder.fulfillment_method === 'pickup' ? settings.store_address : null,
+    };
+
+    res.status(201).json(result);
   } catch (error) {
     next(error);
   }

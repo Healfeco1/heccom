@@ -1,5 +1,21 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 const DEV_TENANT_KEY = 'heccom.devTenant';
+const CART_SESSION_PREFIX = 'heccom.cartSession.';
+
+function getCartSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const scope = resolveDevTenantSlug() || window.location.hostname || 'default';
+  const key = `${CART_SESSION_PREFIX}${scope}`;
+  let token = window.localStorage.getItem(key);
+  if (!token) {
+    token =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `guest-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(key, token);
+  }
+  return token;
+}
 
 function isLocalHostname(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost');
@@ -60,6 +76,11 @@ export async function apiFetch<T>(
   const devTenant = resolveDevTenantSlug();
   if (devTenant && !headers.has('x-tenant-slug')) {
     headers.set('x-tenant-slug', devTenant);
+  }
+
+  const cartSession = getCartSessionToken();
+  if (cartSession && !headers.has('x-cart-session')) {
+    headers.set('x-cart-session', cartSession);
   }
 
   const response = await fetch(url, { ...fetchInit, headers });

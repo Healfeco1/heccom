@@ -16,12 +16,24 @@ export interface CartItem {
   slug: string;
   name: string;
   quantity: number;
+  imagePath: string | null;
   thumbUrl: string;
   unitPriceCents: number;
   lineTotalCents: number;
   formattedUnitPrice: string;
   formattedLineTotal: string;
+  maxAvailable: number | null;
+  inStock: boolean;
   variationAttributes?: Record<string, string>;
+}
+
+export interface AppliedDiscount {
+  promotionId: string;
+  code: string | null;
+  name: string;
+  scope: 'product' | 'order' | 'shipping';
+  discountCents: number;
+  formattedDiscount: string;
 }
 
 export interface CartTotals {
@@ -41,6 +53,7 @@ export interface CartViewModel {
   itemCount: number;
   items: CartItem[];
   appliedCouponCodes: string[];
+  appliedDiscounts: AppliedDiscount[];
   fulfillmentMethod: FulfillmentMethod | null;
   totals: CartTotals;
 }

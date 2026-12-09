@@ -21,6 +21,14 @@ export function getPublicTenant(req: Request, res: Response): void {
           whatsappPhone: settings?.whatsapp_phone ?? null,
           pickupEnabled: settings?.pickup_enabled ?? true,
           deliveryEnabled: settings?.delivery_enabled ?? true,
+          storeAddress: settings?.store_address ?? {},
+          paymentMethods: settings?.payment_methods ?? {
+            bank_transfer: true,
+            cash_on_delivery: true,
+            pay_in_store: true,
+            stripe: false,
+            mercadopago: false,
+          },
         }
       : null,
   });

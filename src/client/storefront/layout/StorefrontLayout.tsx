@@ -1,15 +1,15 @@
-import { Suspense, lazy, useState, type CSSProperties } from 'react';
+import { Suspense, lazy, type CSSProperties } from 'react';
 import { Link, Outlet } from 'react-router-dom';
+import { CartProvider } from '../../core/store/CartProvider';
 import { TenantProvider } from '../../core/store/TenantProvider';
-import { useTenant } from '../../core/store';
+import { useCart, useTenant } from '../../core/store';
 import { SearchBar } from './SearchBar';
 
 const MiniCartDrawer = lazy(() => import('../minicart/MiniCartDrawer'));
 
 function StorefrontShell() {
   const { status, tenant, error } = useTenant();
-  const [miniCartOpen, setMiniCartOpen] = useState(false);
-  const [miniCartMounted, setMiniCartMounted] = useState(false);
+  const { itemCount, miniCartOpen, miniCartMounted, openMiniCart, closeMiniCart } = useCart();
 
   if (status === 'error') {
     return (
@@ -28,11 +28,6 @@ function StorefrontShell() {
   const accent = tenant?.branding.accentColor ?? '#2563eb';
   const themeVars = { '--brand-primary': primary, '--brand-accent': accent } as CSSProperties;
 
-  const openMiniCart = () => {
-    setMiniCartMounted(true);
-    setMiniCartOpen(true);
-  };
-
   return (
     <div className="flex min-h-screen flex-col bg-white text-gray-900" style={themeVars}>
       <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur">
@@ -42,7 +37,9 @@ function StorefrontShell() {
               {tenant?.name ?? 'Cargando...'}
             </span>
             {tenant?.branding.tagline && (
-              <span className="hidden truncate text-xs text-gray-500 sm:block">{tenant.branding.tagline}</span>
+              <span className="hidden truncate text-xs text-gray-500 sm:block">
+                {tenant.branding.tagline}
+              </span>
             )}
           </Link>
 
@@ -58,10 +55,10 @@ function StorefrontShell() {
               type="button"
               onClick={openMiniCart}
               aria-label="Abrir mini carrito"
-              className="rounded-full px-4 py-1.5 text-white"
+              className="rounded-full px-4 py-1.5 text-white transition hover:opacity-90"
               style={{ backgroundColor: primary }}
             >
-              Carrito (0)
+              Carrito ({itemCount})
             </button>
           </nav>
         </div>
@@ -77,7 +74,7 @@ function StorefrontShell() {
 
       {miniCartMounted && (
         <Suspense fallback={null}>
-          <MiniCartDrawer isOpen={miniCartOpen} onClose={() => setMiniCartOpen(false)} />
+          <MiniCartDrawer isOpen={miniCartOpen} onClose={closeMiniCart} />
         </Suspense>
       )}
     </div>
@@ -87,7 +84,9 @@ function StorefrontShell() {
 export function StorefrontLayout() {
   return (
     <TenantProvider>
-      <StorefrontShell />
+      <CartProvider>
+        <StorefrontShell />
+      </CartProvider>
     </TenantProvider>
   );
 }

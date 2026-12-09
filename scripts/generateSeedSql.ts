@@ -36,7 +36,7 @@ const out: string[] = [
   '',
 ];
 
-for (const { tenant, settings, catalog } of getSeedTenants()) {
+for (const { tenant, settings, catalog, campaigns, promotions, coupons } of getSeedTenants()) {
   out.push(`-- ---------------------------------------------------------------------------`);
   out.push(`-- Tenant: ${tenant.slug}`);
   out.push(`-- ---------------------------------------------------------------------------`);
@@ -173,6 +173,51 @@ for (const { tenant, settings, catalog } of getSeedTenants()) {
       'pricebook_entries',
       ['id', 'tenant_id', 'pricebook_id', 'product_id', 'price_cents', 'min_quantity'],
       entries,
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'campaigns',
+      ['id', 'tenant_id', 'name', 'description', 'is_active', 'starts_at', 'ends_at'],
+      campaigns.map((c) => [
+        q(c.id), q(tenant.id), q(c.name), q(c.description),
+        String(c.is_active), q(c.starts_at), q(c.ends_at),
+      ]),
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'promotions',
+      [
+        'id', 'tenant_id', 'campaign_id', 'name', 'scope', 'discount_type',
+        'discount_value', 'min_order_cents', 'exclusivity', 'priority', 'is_active',
+      ],
+      promotions.map((p) => [
+        q(p.id), q(tenant.id), q(p.campaign_id), q(p.name), q(p.scope),
+        q(p.discount_type), String(p.discount_value),
+        p.min_order_cents === null ? 'NULL' : String(p.min_order_cents),
+        q(p.exclusivity), String(p.priority), String(p.is_active),
+      ]),
+      '(id)'
+    )
+  );
+
+  out.push(
+    insert(
+      'coupons',
+      [
+        'id', 'tenant_id', 'promotion_id', 'code', 'max_redemptions',
+        'redemptions_count', 'is_active', 'starts_at', 'ends_at',
+      ],
+      coupons.map((c) => [
+        q(c.id), q(tenant.id), q(c.promotion_id), q(c.code),
+        c.max_redemptions === null ? 'NULL' : String(c.max_redemptions),
+        String(c.redemptions_count), String(c.is_active), q(c.starts_at), q(c.ends_at),
+      ]),
       '(id)'
     )
   );

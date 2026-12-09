@@ -1,4 +1,11 @@
-import type { ProductType, Tenant, TenantSettings } from '../../shared/types/index.js';
+import type {
+  Campaign,
+  Coupon,
+  ProductType,
+  Promotion,
+  Tenant,
+  TenantSettings,
+} from '../../shared/types/index.js';
 
 export interface CatalogProduct {
   id: string;
@@ -70,4 +77,7 @@ export interface SeedTenantData {
   tenant: Tenant;
   settings: TenantSettings;
   catalog: CatalogSnapshot;
+  campaigns: Campaign[];
+  promotions: Promotion[];
+  coupons: Coupon[];
 }

@@ -18,7 +18,7 @@ INSERT INTO public.tenants (id, slug, name, custom_domain, status) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.tenant_settings (id, tenant_id, plp_page_size, currency, locale, branding, whatsapp_phone, notification_email, bank_details, store_address, delivery_enabled, pickup_enabled, payment_methods) VALUES
-  ('1603239e-6d82-5df8-a1b1-441c15c6a801', '44922ca8-e13a-5e9b-a567-bfd0052d9998', 12, 'MXN', 'es-MX', '{"primaryColor":"#166534","accentColor":"#84cc16","tagline":"Alimentos veganos hechos con ingredientes reales","logoPath":null,"faviconPath":null}'::jsonb, NULL, NULL, '{}'::jsonb, '{}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
+  ('1603239e-6d82-5df8-a1b1-441c15c6a801', '44922ca8-e13a-5e9b-a567-bfd0052d9998', 12, 'MXN', 'es-MX', '{"primaryColor":"#166534","accentColor":"#84cc16","tagline":"Alimentos veganos hechos con ingredientes reales","logoPath":null,"faviconPath":null}'::jsonb, '5215512345601', 'pedidos@probiosaludable.heccom.mx', '{"bankName":"BBVA México","accountHolder":"Probiosaludable MX","clabe":"012180015432109876","instructions":"Envía tu comprobante por WhatsApp indicando tu número de orden."}'::jsonb, '{"street":"Av. Álvaro Obregón 142, Roma Norte","city":"Ciudad de México","state":"CDMX","postalCode":"06700","country":"México","reference":"Local verde frente al parque, horario 10:00 a 19:00"}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.categories (id, tenant_id, parent_id, slug, name, description, image_path, sort_order) VALUES
@@ -127,6 +127,18 @@ INSERT INTO public.pricebook_entries (id, tenant_id, pricebook_id, product_id, p
   ('c2d571a1-7df6-50bb-ae10-b4aaf8a44b99', '44922ca8-e13a-5e9b-a567-bfd0052d9998', 'e2ab7761-627a-5f08-a0d2-9e96e98bb39e', '9a941955-d340-5428-a513-bcc1db1c8ee0', 12500, 1)
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO public.campaigns (id, tenant_id, name, description, is_active, starts_at, ends_at) VALUES
+  ('4e6cd611-e199-522b-a87b-b90e60d90cb4', '44922ca8-e13a-5e9b-a567-bfd0052d9998', 'Campaña de Bienvenida', '10% de descuento en tu pedido con el cupón BIENVENIDO10', true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.promotions (id, tenant_id, campaign_id, name, scope, discount_type, discount_value, min_order_cents, exclusivity, priority, is_active) VALUES
+  ('6648f3c9-3384-5bda-a054-a50c514a3955', '44922ca8-e13a-5e9b-a567-bfd0052d9998', '4e6cd611-e199-522b-a87b-b90e60d90cb4', '10% de descuento de bienvenida', 'order', 'percentage', 10, NULL, 'none', 10, true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.coupons (id, tenant_id, promotion_id, code, max_redemptions, redemptions_count, is_active, starts_at, ends_at) VALUES
+  ('965ff574-be87-5b21-a712-f0dcbbfeafde', '44922ca8-e13a-5e9b-a567-bfd0052d9998', '6648f3c9-3384-5bda-a054-a50c514a3955', 'BIENVENIDO10', 1000, 0, true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
+ON CONFLICT (id) DO NOTHING;
+
 -- ---------------------------------------------------------------------------
 -- Tenant: fitnessqueenmx
 -- ---------------------------------------------------------------------------
@@ -135,7 +147,7 @@ INSERT INTO public.tenants (id, slug, name, custom_domain, status) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.tenant_settings (id, tenant_id, plp_page_size, currency, locale, branding, whatsapp_phone, notification_email, bank_details, store_address, delivery_enabled, pickup_enabled, payment_methods) VALUES
-  ('23654785-f003-55e1-a2d1-c7d0f11389e8', '495dbef5-cd57-5d16-a101-6b523ee32462', 12, 'MXN', 'es-MX', '{"primaryColor":"#be185d","accentColor":"#111827","tagline":"Ropa deportiva que te acompaña en cada rutina","logoPath":null,"faviconPath":null}'::jsonb, NULL, NULL, '{}'::jsonb, '{}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
+  ('23654785-f003-55e1-a2d1-c7d0f11389e8', '495dbef5-cd57-5d16-a101-6b523ee32462', 12, 'MXN', 'es-MX', '{"primaryColor":"#be185d","accentColor":"#111827","tagline":"Ropa deportiva que te acompaña en cada rutina","logoPath":null,"faviconPath":null}'::jsonb, '5213312345602', 'ventas@fitnessqueenmx.heccom.mx', '{"bankName":"Santander México","accountHolder":"Fitness Queen MX","clabe":"014320605544332211","instructions":"Coloca tu número de orden en el concepto de transferencia."}'::jsonb, '{"street":"Av. Chapultepec Sur 220, Col. Americana","city":"Guadalajara","state":"Jalisco","postalCode":"44160","country":"México","reference":"Showroom planta alta, lunes a sábado 11:00 a 20:00"}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.categories (id, tenant_id, parent_id, slug, name, description, image_path, sort_order) VALUES
@@ -729,6 +741,18 @@ INSERT INTO public.pricebook_entries (id, tenant_id, pricebook_id, product_id, p
   ('262a903e-ddf6-5b0f-adb9-0f768fdac36d', '495dbef5-cd57-5d16-a101-6b523ee32462', '6311c4f1-cbe9-50c2-a5c7-1335a47ed143', '6cc96fcc-8e6a-59a4-a989-9c926a4de29e', 129900, 1)
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO public.campaigns (id, tenant_id, name, description, is_active, starts_at, ends_at) VALUES
+  ('9585a75a-7062-5261-a32a-b773a72a3e03', '495dbef5-cd57-5d16-a101-6b523ee32462', 'Campaña de Bienvenida', '10% de descuento en tu pedido con el cupón BIENVENIDO10', true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.promotions (id, tenant_id, campaign_id, name, scope, discount_type, discount_value, min_order_cents, exclusivity, priority, is_active) VALUES
+  ('18d466ed-d5d0-59dd-a5d4-245676982cb9', '495dbef5-cd57-5d16-a101-6b523ee32462', '9585a75a-7062-5261-a32a-b773a72a3e03', '10% de descuento de bienvenida', 'order', 'percentage', 10, NULL, 'none', 10, true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.coupons (id, tenant_id, promotion_id, code, max_redemptions, redemptions_count, is_active, starts_at, ends_at) VALUES
+  ('a4aa2f0a-31b6-5018-af52-e88fd8ae18fe', '495dbef5-cd57-5d16-a101-6b523ee32462', '18d466ed-d5d0-59dd-a5d4-245676982cb9', 'BIENVENIDO10', 1000, 0, true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
+ON CONFLICT (id) DO NOTHING;
+
 -- ---------------------------------------------------------------------------
 -- Tenant: partnerco
 -- ---------------------------------------------------------------------------
@@ -737,7 +761,7 @@ INSERT INTO public.tenants (id, slug, name, custom_domain, status) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.tenant_settings (id, tenant_id, plp_page_size, currency, locale, branding, whatsapp_phone, notification_email, bank_details, store_address, delivery_enabled, pickup_enabled, payment_methods) VALUES
-  ('3e8c3a95-3962-534e-aeef-215dc23264f9', '7e05a5a6-691e-534d-a7e2-2752ced77926', 8, 'MXN', 'es-MX', '{"primaryColor":"#0f172a","accentColor":"#f97316","tagline":"Suplementación deportiva de calidad","logoPath":null,"faviconPath":null}'::jsonb, NULL, NULL, '{}'::jsonb, '{}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
+  ('3e8c3a95-3962-534e-aeef-215dc23264f9', '7e05a5a6-691e-534d-a7e2-2752ced77926', 8, 'MXN', 'es-MX', '{"primaryColor":"#0f172a","accentColor":"#f97316","tagline":"Suplementación deportiva de calidad","logoPath":null,"faviconPath":null}'::jsonb, '5218112345603', 'pedidos@partnerco.heccom.mx', '{"bankName":"Banorte","accountHolder":"PartnerCo Suplementos","clabe":"072580009988776655","instructions":"Tu pedido se prepara al recibir el comprobante por WhatsApp."}'::jsonb, '{"street":"Calz. del Valle 405, Del Valle","city":"San Pedro Garza García","state":"Nuevo León","postalCode":"66220","country":"México","reference":"Plaza Central Local 8, horario 9:00 a 19:00"}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.categories (id, tenant_id, parent_id, slug, name, description, image_path, sort_order) VALUES
@@ -915,6 +939,18 @@ INSERT INTO public.pricebook_entries (id, tenant_id, pricebook_id, product_id, p
   ('51ec987d-598f-58a7-a400-267eac817f95', '7e05a5a6-691e-534d-a7e2-2752ced77926', '8bde081d-cfa4-5133-ae62-d202a787826a', '84d3d252-db5f-5a8b-a70b-6798b8a3fcd7', 63900, 1)
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO public.campaigns (id, tenant_id, name, description, is_active, starts_at, ends_at) VALUES
+  ('d79fa162-a0d8-52b7-a18d-bafa996ef66e', '7e05a5a6-691e-534d-a7e2-2752ced77926', 'Campaña de Bienvenida', '10% de descuento en tu pedido con el cupón BIENVENIDO10', true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.promotions (id, tenant_id, campaign_id, name, scope, discount_type, discount_value, min_order_cents, exclusivity, priority, is_active) VALUES
+  ('3b9ee624-065b-5cac-ab50-075b6097b8f9', '7e05a5a6-691e-534d-a7e2-2752ced77926', 'd79fa162-a0d8-52b7-a18d-bafa996ef66e', '10% de descuento de bienvenida', 'order', 'percentage', 10, NULL, 'none', 10, true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.coupons (id, tenant_id, promotion_id, code, max_redemptions, redemptions_count, is_active, starts_at, ends_at) VALUES
+  ('b6acffe8-571f-54f8-a5f2-d678706aa76a', '7e05a5a6-691e-534d-a7e2-2752ced77926', '3b9ee624-065b-5cac-ab50-075b6097b8f9', 'BIENVENIDO10', 1000, 0, true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
+ON CONFLICT (id) DO NOTHING;
+
 -- ---------------------------------------------------------------------------
 -- Tenant: luna
 -- ---------------------------------------------------------------------------
@@ -923,7 +959,7 @@ INSERT INTO public.tenants (id, slug, name, custom_domain, status) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.tenant_settings (id, tenant_id, plp_page_size, currency, locale, branding, whatsapp_phone, notification_email, bank_details, store_address, delivery_enabled, pickup_enabled, payment_methods) VALUES
-  ('5a88593e-6910-540c-a956-ec9ce5ae5e6e', '28e2a091-749f-592e-aacf-1559f4c9798c', 12, 'MXN', 'es-MX', '{"primaryColor":"#92400e","accentColor":"#fbbf24","tagline":"Cremas de cacahuate artesanales","logoPath":null,"faviconPath":null}'::jsonb, NULL, NULL, '{}'::jsonb, '{}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
+  ('5a88593e-6910-540c-a956-ec9ce5ae5e6e', '28e2a091-749f-592e-aacf-1559f4c9798c', 12, 'MXN', 'es-MX', '{"primaryColor":"#92400e","accentColor":"#fbbf24","tagline":"Cremas de cacahuate artesanales","logoPath":null,"faviconPath":null}'::jsonb, '5215512345604', 'hola@luna.heccom.mx', '{"bankName":"STP / Mercado Pago CLABE","accountHolder":"Luna Artesanal","clabe":"646180112233445566","instructions":"Comparte tu comprobante por WhatsApp para coordinar la entrega."}'::jsonb, '{"street":"Calle Hidalgo 88, Centro","city":"Querétaro","state":"Querétaro","postalCode":"76000","country":"México","reference":"Taller Luna, martes a domingo 10:00 a 18:00"}'::jsonb, true, true, '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.categories (id, tenant_id, parent_id, slug, name, description, image_path, sort_order) VALUES
@@ -1058,6 +1094,18 @@ INSERT INTO public.pricebook_entries (id, tenant_id, pricebook_id, product_id, p
   ('9d74fd16-7bcf-5ce0-a878-07c4031e6a83', '28e2a091-749f-592e-aacf-1559f4c9798c', 'eedf1f0f-7f3a-5e57-aa08-e2cfef3e3072', '8f6b4c26-1437-54ed-ad13-61daacf5ced4', 20800, 1),
   ('219edd2d-06f8-5a30-a92d-e01e315b7300', '28e2a091-749f-592e-aacf-1559f4c9798c', 'eedf1f0f-7f3a-5e57-aa08-e2cfef3e3072', 'b70faa82-0ab0-5e57-ae7f-3949ef2d2e56', 11900, 1),
   ('e5ba6be0-3f6a-5de0-a2bd-1f58a8264bb2', '28e2a091-749f-592e-aacf-1559f4c9798c', 'eedf1f0f-7f3a-5e57-aa08-e2cfef3e3072', '5b9c21b3-69e2-5cb5-ae59-188b90bbf0d2', 20800, 1)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.campaigns (id, tenant_id, name, description, is_active, starts_at, ends_at) VALUES
+  ('29ca9eb9-a67c-52b6-a44b-6b1d2c3952af', '28e2a091-749f-592e-aacf-1559f4c9798c', 'Campaña de Bienvenida', '10% de descuento en tu pedido con el cupón BIENVENIDO10', true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.promotions (id, tenant_id, campaign_id, name, scope, discount_type, discount_value, min_order_cents, exclusivity, priority, is_active) VALUES
+  ('b1112c74-f48e-5dbf-afe7-2f697c88c99d', '28e2a091-749f-592e-aacf-1559f4c9798c', '29ca9eb9-a67c-52b6-a44b-6b1d2c3952af', '10% de descuento de bienvenida', 'order', 'percentage', 10, NULL, 'none', 10, true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.coupons (id, tenant_id, promotion_id, code, max_redemptions, redemptions_count, is_active, starts_at, ends_at) VALUES
+  ('6de3dbfc-715a-56e0-a469-ea5a72c8bba7', '28e2a091-749f-592e-aacf-1559f4c9798c', 'b1112c74-f48e-5dbf-afe7-2f697c88c99d', 'BIENVENIDO10', 1000, 0, true, '2026-01-01T00:00:00.000Z', '2028-12-31T23:59:59.000Z')
 ON CONFLICT (id) DO NOTHING;
 
 COMMIT;
