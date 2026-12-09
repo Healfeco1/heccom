@@ -133,7 +133,8 @@ export function getDisImageUrl(
 
   // Activos locales estáticos servidos desde public/ (ej. /demo/fitnessqueenmx/...)
   if (trimmed.startsWith('/demo/')) {
-    return trimmed;
+    const baseUrl = readEnvValue('BASE_URL', 'BASE_URL') || '/';
+    return `${normalizeBaseUrl(baseUrl)}/${normalizePath(trimmed)}`;
   }
 
   const profileConfig = DIS_PROFILES[profile];
