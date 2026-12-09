@@ -101,6 +101,7 @@ interface StandardSpec {
   saleCents?: number;
   atsQuantity: number;
   perpetual?: boolean;
+  galleryPaths?: string[];
 }
 
 interface MasterSpec {
@@ -187,8 +188,10 @@ class TenantSeedBuilder {
   addStandard(spec: StandardSpec): void {
     const id = seedUuid(`${this.tenantSlug}:product:${spec.slug}`);
     const hex = spec.hex.replace('#', '');
-    const image1 = `mock:${hex}|${spec.name} 1`;
-    const image2 = `mock:${hex}|${spec.name} 2`;
+    const mediaPaths =
+      spec.galleryPaths && spec.galleryPaths.length > 0
+        ? spec.galleryPaths
+        : [`mock:${hex}|${spec.name} 1`, `mock:${hex}|${spec.name} 2`];
 
     this.products.push({
       id,
@@ -200,7 +203,7 @@ class TenantSeedBuilder {
       shortDescription: spec.shortDescription,
       description: spec.description,
       brand: this.brand,
-      primaryImagePath: image1,
+      primaryImagePath: mediaPaths[0],
       videoPath: null,
       variationAttributes: {},
       isOnline: true,
@@ -208,8 +211,9 @@ class TenantSeedBuilder {
       createdAt: this.nextCreatedAt(),
     });
     this.linkCategories(id, spec.categories);
-    this.pushMedia(id, image1, spec.name, 0, {}, null);
-    this.pushMedia(id, image2, spec.name, 1, {}, null);
+    mediaPaths.forEach((path, idx) => {
+      this.pushMedia(id, path, `${spec.name}${idx > 0 ? ` — vista ${idx + 1}` : ''}`, idx, {}, null);
+    });
     this.inventory[id] = {
       productId: id,
       atsQuantity: spec.atsQuantity,
@@ -632,47 +636,98 @@ function buildTenantShell(cfg: TenantConfig): {
 function buildProbiosaludable(): SeedTenantData {
   const cfg: TenantConfig = {
     slug: 'probiosaludable',
-    name: 'Probiosaludable',
-    tagline: 'Alimentos veganos hechos con ingredientes reales',
+    name: 'Probio-Saludable',
+    tagline: 'Productos probióticos y panadería artesanal, vegana y sin gluten',
     primaryColor: '#166534',
-    accentColor: '#84cc16',
+    accentColor: '#9ec63b',
     plpPageSize: 12,
-    whatsappPhone: '5215512345601',
+    logoUrl: '/demo/probiosaludable/logo.png',
+    faviconUrl: '/demo/probiosaludable/logo.png',
+    whatsappPhone: '523111143040',
     notificationEmail: 'pedidos@probiosaludable.heccom.mx',
     bankDetails: {
       bankName: 'BBVA México',
-      accountHolder: 'Probiosaludable MX',
+      accountHolder: 'Probio-Saludable',
       clabe: '012180015432109876',
       instructions: 'Envía tu comprobante por WhatsApp indicando tu número de orden.',
     },
     storeAddress: {
-      street: 'Av. Álvaro Obregón 142, Roma Norte',
-      city: 'Ciudad de México',
-      state: 'CDMX',
-      postalCode: '06700',
+      street: 'Av. Insurgentes Pte. 240, Centro',
+      city: 'Tepic',
+      state: 'Nayarit',
+      postalCode: '63000',
       country: 'México',
-      reference: 'Local verde frente al parque, horario 10:00 a 19:00',
+      reference: 'Tienda Probio-Saludable, horario 10:00 a 19:00',
     },
     promoBanners: [
-      { text: '🌱 Alimentos 100% veganos recién horneados cada mañana', link: '/?category=panes' },
+      { text: '🥛 Kéfir artesanal con 12 cepas probióticas · Sin lactosa', link: '/?category=probioticos' },
+      { text: '🌱 Panadería artesanal vegana y sin gluten recién horneada', link: '/?category=panes' },
       { text: '⚡ 10% OFF en tu primera compra con el código BIENVENIDO10', link: '/?onSale=true' },
-      { text: '🚚 Envío gratis en CDMX en pedidos desde $499' },
     ],
     footerConfig: {
       contact_email: 'hola@probiosaludable.mx',
       business_hours: ['Lunes a viernes: 10:00 a 19:00', 'Sábados: 10:00 a 16:00'],
       social_links: {
+        facebook: 'https://www.facebook.com/probiosaludable/',
         instagram: 'https://instagram.com/probiosaludable',
-        facebook: 'https://facebook.com/probiosaludable',
       },
     },
   };
   const shell = buildTenantShell(cfg);
-  const b = new TenantSeedBuilder(cfg.slug, 'Probiosaludable');
+  const b = new TenantSeedBuilder(cfg.slug, 'Probio-Saludable');
 
-  b.addCategory('galletas', 'Galletas', 'Galletas veganas sin lácteos ni huevo.');
-  b.addCategory('panes', 'Panes', 'Panes artesanales de fermentación lenta.');
+  b.addCategory('probioticos', 'Probióticos', 'Kéfir y fermentos artesanales con cepas vivas.');
+  b.addCategory('panes', 'Panes', 'Panadería artesanal vegana y sin gluten.');
+  b.addCategory('galletas', 'Galletas', 'Galletas artesanales sin lácteos ni huevo.');
   b.addCategory('quesos-veganos', 'Quesos veganos', 'Quesos a base de nueces y semillas.');
+
+  // Productos reales destacados de Probio-Saludable
+  b.addStandard({
+    sku: 'PRO-KEF-001',
+    slug: 'kefir-artesanal-sin-lactosa-1l',
+    name: 'Kéfir Artesanal Sin Lactosa 1 L',
+    shortDescription: 'Kéfir artesanal elaborado con 12 cepas probióticas que cuidan tu digestión.',
+    description:
+      'Kéfir artesanal sin lactosa (Cont. Net. 1 L) elaborado con 12 cepas probióticas naturales que mejoran tu digestión y fortalecen tu bienestar. Mantener en refrigeración de 2 °C a 6 °C.',
+    categories: ['probioticos'],
+    hex: '166534',
+    listCents: 14500,
+    saleCents: 12900,
+    atsQuantity: 35,
+    perpetual: true,
+    galleryPaths: ['/demo/probiosaludable/kefir-1l.jpg'],
+  });
+
+  b.addStandard({
+    sku: 'PRO-PAN-000',
+    slug: 'bisquets-sin-gluten',
+    name: 'Bisquets Sin Gluten',
+    shortDescription: 'Bisquets artesanales recién horneados, esponjosos y 100% libres de gluten.',
+    description:
+      'Bisquets sin gluten de textura dorada por fuera y suave por dentro. Ideales para acompañar con mermelada artesanal o mantequilla vegetal en el desayuno o la merienda.',
+    categories: ['panes'],
+    hex: 'b98b55',
+    listCents: 11000,
+    atsQuantity: 40,
+    perpetual: true,
+    galleryPaths: ['/demo/probiosaludable/bisquets-sin-gluten.jpg'],
+  });
+
+  b.addStandard({
+    sku: 'PRO-GAL-000',
+    slug: 'galletas-matcha-chocolate',
+    name: 'Galletas de Matcha y Chispas de Chocolate',
+    shortDescription: 'Galletas artesanales de matcha con trozos de chocolate amargo recién horneadas.',
+    description:
+      'Galletas artesanales veganas elaboradas con té verde matcha ceremonial y generosas chispas de chocolate amargo. Horneadas en lotes pequeños sin conservadores artificiales.',
+    categories: ['galletas'],
+    hex: '84cc16',
+    listCents: 9500,
+    saleCents: 8500,
+    atsQuantity: 50,
+    perpetual: true,
+    galleryPaths: ['/demo/probiosaludable/galletas-matcha.jpg'],
+  });
 
   const std = (
     sku: string,
@@ -854,11 +909,13 @@ function buildFitnessQueen(): SeedTenantData {
 function buildPartnerCo(): SeedTenantData {
   const cfg: TenantConfig = {
     slug: 'partnerco',
-    name: 'PartnerCo Suplementos',
-    tagline: 'Suplementación deportiva de calidad',
-    primaryColor: '#0f172a',
-    accentColor: '#f97316',
-    plpPageSize: 8,
+    name: 'Partner.Co',
+    tagline: 'Bienestar y suplementación respaldados por la ciencia',
+    primaryColor: '#2B504A',
+    accentColor: '#52A394',
+    plpPageSize: 12,
+    logoUrl: '/demo/partnerco/logo.png',
+    faviconUrl: '/demo/partnerco/favicon.png',
     whatsappPhone: '5218112345603',
     notificationEmail: 'pedidos@partnerco.heccom.mx',
     bankDetails: {
@@ -891,11 +948,64 @@ function buildPartnerCo(): SeedTenantData {
   const shell = buildTenantShell(cfg);
   const b = new TenantSeedBuilder(cfg.slug, 'PartnerCo');
 
+  b.addCategory('control-de-peso', 'Control de peso', 'Gotas y suplementos para el equilibrio corporal.');
   b.addCategory('proteinas', 'Proteínas', 'Whey, vegana y colágeno.');
   b.addCategory('creatina-aminoacidos', 'Creatina y aminoácidos', 'Rendimiento y recuperación.');
-  b.addCategory('vitaminas', 'Vitaminas y salud', 'Multivitamínicos y omega.');
+  b.addCategory('vitaminas', 'Vitaminas y salud', 'Probióticos, multivitamínicos y omega.');
   b.addCategory('preentrenos', 'Pre-entrenos', 'Energía y enfoque.');
   b.addCategory('barras', 'Barras', 'Barras de proteína.');
+
+  // Productos destacados reales de Partner.Co
+  b.addStandard({
+    sku: '258.050502',
+    slug: 'pre-meal-niite',
+    name: 'Pre-Meal™ & Niite™',
+    shortDescription: 'Gotas para el equilibrio corporal (Pre-Meal 59 ml + Niite 56 ml).',
+    description:
+      'Usa las gotas antes de cada comida para apoyar tu control de peso junto con dieta y ejercicio. Este enfoque clínicamente probado para el equilibrio corporal ayuda a controlar el apetito, apoyar la salud digestiva, estimular el metabolismo, aumentar la energía y mejorar el estado de ánimo. Incluye frasco Pre-Meal (59 ml) y frasco Niite (56 ml).',
+    categories: ['control-de-peso'],
+    hex: 'f59e0b',
+    listCents: 281500,
+    saleCents: 239300,
+    atsQuantity: 25,
+    galleryPaths: [
+      '/demo/partnerco/pre-meal-niite-1.jpg',
+      '/demo/partnerco/pre-meal-niite-2.jpg',
+      '/demo/partnerco/pre-meal-niite-3.jpg',
+      '/demo/partnerco/pre-meal-niite-4.jpg',
+      '/demo/partnerco/pre-meal-niite-5.jpg',
+    ],
+  });
+
+  b.addStandard({
+    sku: '111.050002',
+    slug: 'probiotics',
+    name: 'Probiotics™',
+    shortDescription: 'Suplemento alimenticio con Inulina y 15 cepas robustas de probióticos.',
+    description:
+      'Nutrifii Probiotics™ es un suplemento alimenticio con inulina y 15 cepas robustas de probióticos. Frasco con 28 cápsulas vegetales de liberación prolongada de 556 mg cada una para apoyar el equilibrio de la microbiota y la salud digestiva.',
+    categories: ['vitaminas'],
+    hex: 'd6d3d1',
+    listCents: 118500,
+    saleCents: 100700,
+    atsQuantity: 30,
+    galleryPaths: ['/demo/partnerco/probiotics.jpg'],
+  });
+
+  b.addStandard({
+    sku: '310.050003',
+    slug: 'glitrol-pack-3',
+    name: 'Glitrol™ (Pack x3)',
+    shortDescription: 'Suplemento en polvo con fibra, beta caroteno, zanahoria y fruto noni · Sabor Mango.',
+    description:
+      'Co.Lab Glitrol™ en presentación Pack de 3 frascos (Cont. Neto 232.2 g cada uno). Suplemento alimenticio en polvo sabor mango formulado con fibra, beta caroteno, zanahoria y fruto noni para apoyar el bienestar metabólico y digestivo diario.',
+    categories: ['control-de-peso'],
+    hex: 'c4b5fd',
+    listCents: 249000,
+    saleCents: 211500,
+    atsQuantity: 18,
+    galleryPaths: ['/demo/partnerco/glitrol.jpg'],
+  });
 
   const std = (
     sku: string,
