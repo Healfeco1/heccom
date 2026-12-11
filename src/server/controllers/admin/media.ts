@@ -1,6 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
+import { isSupabaseConfigured } from '../../db/supabaseClient.js';
+import {
+  deleteFromSupabaseStorage,
+  uploadToSupabaseStorage,
+} from '../../engines/storageEngine.js';
 import { AppError } from '../../middlewares/errorHandler.js';
 
 const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
@@ -261,6 +266,30 @@ export async function uploadMediaFiles(
       }
 
       const buffer = Buffer.from(rawB64, 'base64');
+
+      // Si Supabase Storage está configurado, subir directamente al bucket `heccom-media`
+      if (isSupabaseConfigured() && req.tenantId) {
+        const stored = await uploadToSupabaseStorage({
+          tenantId: req.tenantId,
+          tenantSlug,
+          category: folder || 'media',
+          fileName: safeName,
+          buffer,
+        });
+        if (stored) {
+          uploaded.push({
+            name: stored.fileName,
+            path: stored.storagePath,
+            publicUrl: stored.publicUrl,
+            size: stored.sizeBytes,
+            updatedAt: new Date().toISOString(),
+            kind: stored.kind,
+            readOnly: false,
+          });
+          continue;
+        }
+      }
+
       let finalName = safeName;
       let targetFile = assertInside(uploadsRoot, path.join(targetDir, finalName));
       if (await exists(targetFile)) {
@@ -314,6 +343,12 @@ export async function deleteMediaItem(
     }
     if (relPath === 'demo' || relPath.startsWith('demo/')) {
       throw new AppError(400, 'READONLY_FOLDER', 'Los activos de demo/ son de solo lectura');
+    }
+
+    if (isSupabaseConfigured() && req.tenantId && relPath.startsWith(`${tenantSlug}/`)) {
+      await deleteFromSupabaseStorage(req.tenantId, relPath);
+      res.json({ deleted: true, path: relPath });
+      return;
     }
 
     const uploadsRoot = tenantUploadsRoot(tenantSlug);

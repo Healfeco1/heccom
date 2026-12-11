@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { apiFetch } from '../../core/apiClient';
 import { ThemeToggle } from '../../core/theme/ThemeToggle';
 import { AdminBreadcrumbProvider, useAdminBreadcrumb } from './AdminBreadcrumbContext';
 import { AdminTenantProvider, useAdminTenant } from './AdminTenantContext';
@@ -282,10 +283,13 @@ const ADMINISTRATION_GROUPS: BmMenuGroup[] = [
   },
 ];
 
-const ALL_BM_MODULES: BmModuleLink[] = [
-  ...MERCHANT_TOOLS_GROUPS.flatMap((g) => g.items),
-  ...ADMINISTRATION_GROUPS.flatMap((g) => g.items),
-].filter((item, idx, arr) => arr.findIndex((other) => other.to === item.to) === idx);
+const DATA_REPLICATION_LINK: BmModuleLink = {
+  to: '/admin/replication',
+  label: 'Data Replication',
+  section: 'Administration',
+  group: 'Operaciones',
+  keywords: 'data replication replicacion dev prod promote refresh sync sincronizacion storage',
+};
 
 type OpenDropdown = 'merchant' | 'admin' | null;
 
@@ -493,6 +497,13 @@ function resolveBreadcrumbs(pathname: string, tailLabel: string | null): Breadcr
       { label: 'Importar y Exportar' },
     ];
   }
+  if (pathname === '/admin/replication') {
+    return [
+      { label: 'Administration', to: '/admin/administration' },
+      { label: 'Operaciones', to: '/admin/administration' },
+      { label: 'Data Replication' },
+    ];
+  }
   if (pathname.startsWith('/admin/system-objects/')) {
     const objectName = pathname.slice('/admin/system-objects/'.length);
     return [
@@ -515,10 +526,43 @@ function AdminShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [replicationEnabled, setReplicationEnabled] = useState(false);
 
   const navBarRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLDivElement | null>(null);
   const menuLookupInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ enabled?: boolean }>('/admin/replication/status', {
+      headers: { 'x-tenant-slug': tenantSlug },
+    })
+      .then((res) => {
+        if (active) setReplicationEnabled(Boolean(res?.enabled));
+      })
+      .catch(() => {
+        if (active) setReplicationEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tenantSlug]);
+
+  const administrationGroups = useMemo(() => {
+    if (!replicationEnabled) return ADMINISTRATION_GROUPS;
+    return ADMINISTRATION_GROUPS.map((grp) =>
+      grp.group === 'Operaciones'
+        ? { ...grp, items: [...grp.items, DATA_REPLICATION_LINK] }
+        : grp
+    );
+  }, [replicationEnabled]);
+
+  const allBmModules = useMemo(() => {
+    return [
+      ...MERCHANT_TOOLS_GROUPS.flatMap((g) => g.items),
+      ...administrationGroups.flatMap((g) => g.items),
+    ].filter((item, idx, arr) => arr.findIndex((other) => other.to === item.to) === idx);
+  }, [administrationGroups]);
 
   const isDevEnv = import.meta.env.DEV;
   const storefrontUrl = `/?tenant=${encodeURIComponent(tenantSlug)}`;
@@ -527,12 +571,12 @@ function AdminShell() {
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return ALL_BM_MODULES.filter((mod) =>
+    return allBmModules.filter((mod) =>
       `${mod.label} ${mod.group} ${mod.section} ${mod.keywords}`.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, allBmModules]);
 
-  const activeGroups = openMenu === 'merchant' ? MERCHANT_TOOLS_GROUPS : ADMINISTRATION_GROUPS;
+  const activeGroups = openMenu === 'merchant' ? MERCHANT_TOOLS_GROUPS : administrationGroups;
 
   const filteredMenuGroups = useMemo(() => {
     const q = menuLookupQuery.trim().toLowerCase();
@@ -1042,7 +1086,7 @@ function AdminShell() {
                       Administration
                     </p>
                     <div className="space-y-3">
-                      {ADMINISTRATION_GROUPS.map((col) => (
+                      {administrationGroups.map((col) => (
                         <div key={col.group}>
                           <button
                             type="button"

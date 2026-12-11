@@ -463,15 +463,17 @@ export function AdminCustomerDetailPage() {
                     />
                     <button
                       type="button"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          customerNo: String(Math.floor(2000 + Math.random() * 90000)).padStart(
-                            8,
-                            '0'
-                          ),
-                        })
-                      }
+                      onClick={async () => {
+                        try {
+                          const res = await apiFetch<{ customerNo: string }>(
+                            '/admin/customers/next-number',
+                            { headers: { 'x-tenant-slug': tenantSlug } }
+                          );
+                          setForm((prev) => ({ ...prev, customerNo: res.customerNo }));
+                        } catch {
+                          setForm((prev) => ({ ...prev, customerNo: '00000001' }));
+                        }
+                      }}
                       className="flex-none rounded-lg border border-neutral-300 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-white/15 dark:text-neutral-200 dark:hover:bg-neutral-800"
                     >
                       Generar

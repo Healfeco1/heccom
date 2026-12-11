@@ -13,6 +13,7 @@ import {
   deleteAdminCustomer,
   deleteAdminCustomerAddress,
   getAdminCustomer,
+  getNextAdminCustomerNo,
   listAdminCustomerGroups,
   listAdminCustomers,
   patchAdminCustomer,
@@ -60,6 +61,10 @@ import {
   patchProduct,
   updateProduct,
 } from './products.js';
+import {
+  getAdminReplicationStatus,
+  postAdminReplicationRun,
+} from './replication.js';
 import { getSettings, updateSettings } from './settings.js';
 import {
   createSystemObjectAttribute,
@@ -133,6 +138,7 @@ adminRouter.delete('/feedback/:id', removeAdminFeedback);
 
 // Clientes y Grupos de clientes
 adminRouter.get('/customers', listAdminCustomers);
+adminRouter.get('/customers/next-number', getNextAdminCustomerNo);
 adminRouter.post('/customers', createAdminCustomer);
 adminRouter.get('/customers/:id', getAdminCustomer);
 adminRouter.patch('/customers/:id', patchAdminCustomer);
@@ -150,3 +156,7 @@ adminRouter.get('/import-export/:entity/export', exportEntityData);
 adminRouter.get('/import-export/:entity/template', downloadEntityTemplate);
 adminRouter.post('/import-export/:entity/validate', validateEntityImport);
 adminRouter.post('/import-export/:entity/execute', executeEntityImport);
+
+// Data Replication (Dev <-> Prod — bloqueado en producción)
+adminRouter.get('/replication/status', getAdminReplicationStatus);
+adminRouter.post('/replication/run', postAdminReplicationRun);

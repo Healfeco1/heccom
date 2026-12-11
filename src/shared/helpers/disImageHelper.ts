@@ -145,11 +145,19 @@ export function getDisImageUrl(
     resize: options.resize ?? profileConfig.resize,
   });
 
-  // Si ya es una URL completa de Supabase Storage, convertir /object/public -> /render/image/public
+  const enableSupabaseTransform =
+    readEnvValue('VITE_SUPABASE_IMAGE_TRANSFORM', 'SUPABASE_IMAGE_TRANSFORM') === 'true';
+
+  // Si ya es una URL completa de Supabase Storage:
+  // En Free Tier (/render/image/public devuelve 403), servimos /object/public directamente.
+  // En Pro (VITE_SUPABASE_IMAGE_TRANSFORM=true), convertimos /object/public -> /render/image/public.
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
       if (parsed.pathname.includes('/storage/v1/object/public/')) {
+        if (!enableSupabaseTransform) {
+          return trimmed;
+        }
         parsed.pathname = parsed.pathname.replace(
           '/storage/v1/object/public/',
           '/storage/v1/render/image/public/'
@@ -158,6 +166,14 @@ export function getDisImageUrl(
         return parsed.toString();
       }
       if (parsed.pathname.includes('/storage/v1/render/image/public/')) {
+        if (!enableSupabaseTransform) {
+          parsed.pathname = parsed.pathname.replace(
+            '/storage/v1/render/image/public/',
+            '/storage/v1/object/public/'
+          );
+          parsed.search = '';
+          return parsed.toString();
+        }
         params.forEach((value, key) => parsed.searchParams.set(key, value));
         return parsed.toString();
       }
@@ -172,7 +188,7 @@ export function getDisImageUrl(
   const bucket =
     options.bucket ||
     readEnvValue('VITE_SUPABASE_STORAGE_BUCKET', 'SUPABASE_STORAGE_BUCKET') ||
-    'heccom-media';
+    'heccom-dev';
 
   if (!supabaseUrl) {
     // Fallback seguro cuando aún no se configura SUPABASE_URL en local
@@ -181,6 +197,9 @@ export function getDisImageUrl(
 
   const base = normalizeBaseUrl(supabaseUrl);
   const cleanPath = normalizePath(trimmed);
+  if (!enableSupabaseTransform) {
+    return `${base}/storage/v1/object/public/${bucket}/${cleanPath}`;
+  }
   return `${base}/storage/v1/render/image/public/${bucket}/${cleanPath}?${params.toString()}`;
 }
 

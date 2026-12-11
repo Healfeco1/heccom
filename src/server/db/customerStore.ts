@@ -14,13 +14,20 @@ const resetTokens = new Map<
   { tenant: string; customerId: string; email: string; expiresAt: number }
 >();
 
-const customerSeqByTenant = new Map<string, number>();
+function computeNextCustomerNoFromList(list: Customer[]): string {
+  let maxNum = 0;
+  for (const c of list) {
+    const parsed = Number.parseInt(String(c.customerNo ?? '').replace(/[^\d]/g, ''), 10);
+    if (Number.isFinite(parsed) && parsed > maxNum) {
+      maxNum = parsed;
+    }
+  }
+  return String(maxNum + 1).padStart(8, '0');
+}
 
 export function generateCustomerNo(tenantSlug: string): string {
-  const key = tenantSlug.toLowerCase();
-  const next = (customerSeqByTenant.get(key) ?? 0) + 1;
-  customerSeqByTenant.set(key, next);
-  return String(next).padStart(8, '0');
+  const list = getCustomerStore(tenantSlug);
+  return computeNextCustomerNoFromList(list);
 }
 
 export function hashPassword(password: string): string {
@@ -71,7 +78,7 @@ function seedCustomers(tenantSlug: string): Customer[] {
     {
       id: crypto.randomUUID(),
       tenant: tenantSlug,
-      customerNo: generateCustomerNo(tenantSlug),
+      customerNo: '00000001',
       enabled: true,
       firstName: 'Sofía',
       lastName: 'Ramírez',

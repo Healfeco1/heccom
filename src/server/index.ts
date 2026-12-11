@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import { logEnvBanner } from './config/env.js';
 import cors from 'cors';
 import express, { Router } from 'express';
 import { adminRouter } from './controllers/admin/index.js';
@@ -11,21 +11,50 @@ import * as reviewsController from './controllers/reviews.js';
 import * as searchController from './controllers/search.js';
 import * as storefrontAuthController from './controllers/storefrontAuth.js';
 import { getPublicTenant } from './controllers/tenant.js';
+import {
+  checkSupabaseConnection,
+  getStorageBucketName,
+  getSupabaseHost,
+  validateServerEnv,
+} from './db/supabaseClient.js';
 import { cacheControl } from './middlewares/cacheControl.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { tenantResolver } from './middlewares/tenantResolver.js';
 
 export function createApp() {
+  logEnvBanner();
+  validateServerEnv();
   const app = express();
 
   app.disable('x-powered-by');
   app.use(cors());
   app.use(express.json({ limit: '25mb' }));
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
+    const { status: db, error } = await checkSupabaseConnection();
+    const env = process.env.APP_ENV || process.env.NODE_ENV || 'development';
+
+    if (db === 'error') {
+      console.error('[Health DB Error]', error);
+    }
+
+    const dbErrorMessage =
+      error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message
+        : error != null
+          ? String(error)
+          : undefined;
+
     res.json({
-      status: 'ok',
+      status: db === 'error' ? 'degraded' : 'ok',
       service: 'heccom-api',
+      env,
+      db,
+      ...(env === 'development' && db === 'error' && dbErrorMessage
+        ? { dbError: dbErrorMessage }
+        : {}),
+      supabaseHost: getSupabaseHost(),
+      storageBucket: getStorageBucketName(),
       timestamp: new Date().toISOString(),
     });
   });

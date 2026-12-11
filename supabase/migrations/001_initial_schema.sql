@@ -1,13 +1,13 @@
 -- ============================================================================
--- Heccom (SaaS E-Commerce Multi-Tenant PWA)
--- Migración 001: Esquema inicial, índices compuestos por tenant_id y RLS estricto
+-- Heccom v1.0 (SaaS E-Commerce Multi-Tenant PWA)
+-- Esquema Consolidado: PostgreSQL (Supabase) + Índices Multi-Tenant + RLS Estricto
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- ----------------------------------------------------------------------------
--- Funciones utilitarias de timestamps y contexto RLS
+-- 0. Funciones utilitarias de timestamps y contexto RLS
 -- ----------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.set_updated_at()
@@ -32,7 +32,7 @@ AS $$
 $$;
 
 -- ----------------------------------------------------------------------------
--- 1. Tenants y configuración
+-- 1. Tenants, Site Preferences y Roles
 -- ----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS public.tenants (
@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS public.tenants (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+DROP TRIGGER IF EXISTS trg_tenants_updated_at ON public.tenants;
 CREATE TRIGGER trg_tenants_updated_at
   BEFORE UPDATE ON public.tenants
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -55,7 +56,15 @@ CREATE TABLE IF NOT EXISTS public.tenant_settings (
   plp_page_size integer NOT NULL DEFAULT 12 CHECK (plp_page_size BETWEEN 1 AND 100),
   currency text NOT NULL DEFAULT 'MXN',
   locale text NOT NULL DEFAULT 'es-MX',
+  -- branding incluye: brandMode ('logo'|'personal'), logoPath, faviconPath, avatarUrl, displayName, primaryColor, accentColor, tagline, advisorBio, distributorDisclaimer
   branding jsonb NOT NULL DEFAULT '{}'::jsonb,
+  favicon_url text,
+  promo_banners jsonb NOT NULL DEFAULT '[]'::jsonb,
+  storefront_features jsonb NOT NULL DEFAULT '{"show_related_products":true,"show_recently_viewed":true,"show_bought_together":true,"show_reviews":true,"show_promo_banner":true}'::jsonb,
+  min_order_qty integer NOT NULL DEFAULT 1 CHECK (min_order_qty >= 1),
+  max_order_qty integer NOT NULL DEFAULT 10 CHECK (max_order_qty >= 1 AND max_order_qty <= 999),
+  free_shipping_min_cents integer CHECK (free_shipping_min_cents IS NULL OR free_shipping_min_cents >= 0),
+  footer_config jsonb NOT NULL DEFAULT '{"social_links":{},"contact_email":null,"business_hours":[]}'::jsonb,
   whatsapp_phone text,
   notification_email text,
   bank_details jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -63,10 +72,13 @@ CREATE TABLE IF NOT EXISTS public.tenant_settings (
   delivery_enabled boolean NOT NULL DEFAULT true,
   pickup_enabled boolean NOT NULL DEFAULT true,
   payment_methods jsonb NOT NULL DEFAULT '{"bank_transfer":true,"cash_on_delivery":true,"pay_in_store":true,"stripe":false,"mercadopago":false}'::jsonb,
+  custom_attributes jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT chk_tenant_settings_order_qty_range CHECK (max_order_qty >= min_order_qty)
 );
 
+DROP TRIGGER IF EXISTS trg_tenant_settings_updated_at ON public.tenant_settings;
 CREATE TRIGGER trg_tenant_settings_updated_at
   BEFORE UPDATE ON public.tenant_settings
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -85,6 +97,7 @@ CREATE TABLE IF NOT EXISTS public.tenant_payment_credentials (
   UNIQUE (tenant_id, provider)
 );
 
+DROP TRIGGER IF EXISTS trg_tenant_payment_credentials_updated_at ON public.tenant_payment_credentials;
 CREATE TRIGGER trg_tenant_payment_credentials_updated_at
   BEFORE UPDATE ON public.tenant_payment_credentials
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -100,6 +113,7 @@ CREATE TABLE IF NOT EXISTS public.tenant_users (
   UNIQUE (tenant_id, user_id)
 );
 
+DROP TRIGGER IF EXISTS trg_tenant_users_updated_at ON public.tenant_users;
 CREATE TRIGGER trg_tenant_users_updated_at
   BEFORE UPDATE ON public.tenant_users
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -139,7 +153,7 @@ AS $$
 $$;
 
 -- ----------------------------------------------------------------------------
--- 2. Catálogo y Productos (estilo SFCC: standard / master / variation)
+-- 2. Catálogo, Productos (Standard / Master / Variation), Media, Reviews y Banners
 -- ----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS public.categories (
@@ -157,6 +171,7 @@ CREATE TABLE IF NOT EXISTS public.categories (
   UNIQUE (tenant_id, slug)
 );
 
+DROP TRIGGER IF EXISTS trg_categories_updated_at ON public.categories;
 CREATE TRIGGER trg_categories_updated_at
   BEFORE UPDATE ON public.categories
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -175,7 +190,10 @@ CREATE TABLE IF NOT EXISTS public.products (
   primary_image_path text,
   video_path text,
   variation_attributes jsonb NOT NULL DEFAULT '{}'::jsonb,
+  custom_attributes jsonb NOT NULL DEFAULT '{}'::jsonb,
   is_online boolean NOT NULL DEFAULT true,
+  online_from timestamptz,
+  online_to timestamptz,
   is_searchable boolean NOT NULL DEFAULT true,
   search_vector tsvector GENERATED ALWAYS AS (
     setweight(to_tsvector('spanish', coalesce(name, '')), 'A') ||
@@ -193,6 +211,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   )
 );
 
+DROP TRIGGER IF EXISTS trg_products_updated_at ON public.products;
 CREATE TRIGGER trg_products_updated_at
   BEFORE UPDATE ON public.products
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -214,12 +233,41 @@ CREATE TABLE IF NOT EXISTS public.product_media (
   storage_path text NOT NULL,
   alt_text text,
   swatch_value text,
+  variation_filter jsonb NOT NULL DEFAULT '{}'::jsonb,
   sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  product_id uuid REFERENCES public.products(id) ON DELETE CASCADE,
+  author_name text NOT NULL,
+  rating integer NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  title text NOT NULL DEFAULT '',
+  comment text NOT NULL,
+  helpful_yes integer NOT NULL DEFAULT 0 CHECK (helpful_yes >= 0),
+  helpful_no integer NOT NULL DEFAULT 0 CHECK (helpful_no >= 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.banners (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  text text NOT NULL,
+  active boolean NOT NULL DEFAULT true,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+DROP TRIGGER IF EXISTS trg_banners_updated_at ON public.banners;
+CREATE TRIGGER trg_banners_updated_at
+  BEFORE UPDATE ON public.banners
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
 -- ----------------------------------------------------------------------------
--- 3. Inventario (ATS y Perpetual) y Pricebooks (list / sale)
+-- 3. Inventario (ATS atómico y Perpetual) y Pricebooks (list / sale)
 -- ----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS public.inventory_records (
@@ -235,9 +283,80 @@ CREATE TABLE IF NOT EXISTS public.inventory_records (
   UNIQUE (tenant_id, product_id)
 );
 
+DROP TRIGGER IF EXISTS trg_inventory_records_updated_at ON public.inventory_records;
 CREATE TRIGGER trg_inventory_records_updated_at
   BEFORE UPDATE ON public.inventory_records
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE OR REPLACE FUNCTION public.reserve_inventory_ats(
+  p_tenant_id uuid,
+  p_product_id uuid,
+  p_quantity integer
+) RETURNS TABLE(ok boolean, remaining_ats integer, is_perpetual boolean)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ats integer;
+  v_perpetual boolean;
+BEGIN
+  IF p_quantity IS NULL OR p_quantity <= 0 THEN
+    RETURN QUERY SELECT false, 0, false;
+    RETURN;
+  END IF;
+
+  UPDATE public.inventory_records
+     SET reserved = CASE WHEN perpetual THEN reserved ELSE reserved + p_quantity END
+   WHERE tenant_id = p_tenant_id
+     AND product_id = p_product_id
+     AND (perpetual = true OR (allocation - reserved) >= p_quantity)
+  RETURNING ats, perpetual INTO v_ats, v_perpetual;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT false, COALESCE(
+      (SELECT ats FROM public.inventory_records WHERE tenant_id = p_tenant_id AND product_id = p_product_id),
+      0
+    ), false;
+    RETURN;
+  END IF;
+
+  RETURN QUERY SELECT true, v_ats, v_perpetual;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.release_inventory_ats(
+  p_tenant_id uuid,
+  p_product_id uuid,
+  p_quantity integer
+) RETURNS TABLE(ok boolean, remaining_ats integer, is_perpetual boolean)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ats integer;
+  v_perpetual boolean;
+BEGIN
+  IF p_quantity IS NULL OR p_quantity <= 0 THEN
+    RETURN QUERY SELECT false, 0, false;
+    RETURN;
+  END IF;
+
+  UPDATE public.inventory_records
+     SET reserved = CASE WHEN perpetual THEN reserved ELSE GREATEST(reserved - p_quantity, 0) END
+   WHERE tenant_id = p_tenant_id
+     AND product_id = p_product_id
+  RETURNING ats, perpetual INTO v_ats, v_perpetual;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT false, 0, false;
+    RETURN;
+  END IF;
+
+  RETURN QUERY SELECT true, v_ats, v_perpetual;
+END;
+$$;
 
 CREATE TABLE IF NOT EXISTS public.pricebooks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -251,6 +370,7 @@ CREATE TABLE IF NOT EXISTS public.pricebooks (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+DROP TRIGGER IF EXISTS trg_pricebooks_updated_at ON public.pricebooks;
 CREATE TRIGGER trg_pricebooks_updated_at
   BEFORE UPDATE ON public.pricebooks
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -269,6 +389,7 @@ CREATE TABLE IF NOT EXISTS public.pricebook_entries (
   UNIQUE (tenant_id, pricebook_id, product_id, min_quantity)
 );
 
+DROP TRIGGER IF EXISTS trg_pricebook_entries_updated_at ON public.pricebook_entries;
 CREATE TRIGGER trg_pricebook_entries_updated_at
   BEFORE UPDATE ON public.pricebook_entries
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -289,6 +410,7 @@ CREATE TABLE IF NOT EXISTS public.campaigns (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+DROP TRIGGER IF EXISTS trg_campaigns_updated_at ON public.campaigns;
 CREATE TRIGGER trg_campaigns_updated_at
   BEFORE UPDATE ON public.campaigns
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -309,6 +431,7 @@ CREATE TABLE IF NOT EXISTS public.promotions (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+DROP TRIGGER IF EXISTS trg_promotions_updated_at ON public.promotions;
 CREATE TRIGGER trg_promotions_updated_at
   BEFORE UPDATE ON public.promotions
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -328,12 +451,90 @@ CREATE TABLE IF NOT EXISTS public.coupons (
   UNIQUE (tenant_id, code)
 );
 
+DROP TRIGGER IF EXISTS trg_coupons_updated_at ON public.coupons;
 CREATE TRIGGER trg_coupons_updated_at
   BEFORE UPDATE ON public.coupons
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ----------------------------------------------------------------------------
--- 5. Carrito, Órdenes y Push Notifications
+-- 5. Clientes SFRA (Customers, Addresses, Groups, Members)
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.customers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  customer_no text NOT NULL,
+  enabled boolean NOT NULL DEFAULT true,
+  first_name text NOT NULL DEFAULT '',
+  last_name text NOT NULL DEFAULT '',
+  name text NOT NULL,
+  email text NOT NULL,
+  phone text NOT NULL DEFAULT '',
+  password_hash text NOT NULL,
+  custom_attributes jsonb NOT NULL DEFAULT '{}'::jsonb,
+  last_login_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, email),
+  UNIQUE (tenant_id, customer_no)
+);
+
+DROP TRIGGER IF EXISTS trg_customers_updated_at ON public.customers;
+CREATE TRIGGER trg_customers_updated_at
+  BEFORE UPDATE ON public.customers
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TABLE IF NOT EXISTS public.customer_addresses (
+  id text NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  customer_id uuid NOT NULL REFERENCES public.customers(id) ON DELETE CASCADE,
+  label text NOT NULL DEFAULT '',
+  recipient_name text NOT NULL DEFAULT '',
+  first_name text NOT NULL DEFAULT '',
+  last_name text NOT NULL DEFAULT '',
+  phone text NOT NULL DEFAULT '',
+  street text NOT NULL DEFAULT '',
+  ext_number text NOT NULL DEFAULT '',
+  int_number text NOT NULL DEFAULT '',
+  neighborhood text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  state text NOT NULL DEFAULT '',
+  postal_code text NOT NULL DEFAULT '',
+  country text NOT NULL DEFAULT 'México',
+  references_note text NOT NULL DEFAULT '',
+  rfc text NOT NULL DEFAULT '',
+  is_default_shipping boolean NOT NULL DEFAULT false,
+  is_default_billing boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, customer_id, id)
+);
+
+DROP TRIGGER IF EXISTS trg_customer_addresses_updated_at ON public.customer_addresses;
+CREATE TRIGGER trg_customer_addresses_updated_at
+  BEFORE UPDATE ON public.customer_addresses
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TABLE IF NOT EXISTS public.customer_groups (
+  id text NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.customer_group_members (
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  group_id text NOT NULL,
+  customer_id uuid NOT NULL REFERENCES public.customers(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, group_id, customer_id),
+  FOREIGN KEY (tenant_id, group_id) REFERENCES public.customer_groups(tenant_id, id) ON DELETE CASCADE
+);
+
+-- ----------------------------------------------------------------------------
+-- 6. Carrito, Órdenes y Push Notifications
 -- ----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS public.carts (
@@ -349,6 +550,7 @@ CREATE TABLE IF NOT EXISTS public.carts (
   UNIQUE (tenant_id, session_token)
 );
 
+DROP TRIGGER IF EXISTS trg_carts_updated_at ON public.carts;
 CREATE TRIGGER trg_carts_updated_at
   BEFORE UPDATE ON public.carts
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -364,6 +566,7 @@ CREATE TABLE IF NOT EXISTS public.cart_items (
   UNIQUE (tenant_id, cart_id, product_id)
 );
 
+DROP TRIGGER IF EXISTS trg_cart_items_updated_at ON public.cart_items;
 CREATE TRIGGER trg_cart_items_updated_at
   BEFORE UPDATE ON public.cart_items
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -371,9 +574,10 @@ CREATE TRIGGER trg_cart_items_updated_at
 CREATE TABLE IF NOT EXISTS public.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  customer_id uuid REFERENCES public.customers(id) ON DELETE SET NULL,
   order_number text NOT NULL,
-  status text NOT NULL DEFAULT 'pending' CHECK (
-    status IN ('pending', 'confirmed', 'preparing', 'ready_for_pickup', 'shipped', 'delivered', 'cancelled')
+  status text NOT NULL DEFAULT 'pending_payment' CHECK (
+    status IN ('pending_payment', 'pending', 'confirmed', 'preparing', 'ready_for_pickup', 'shipped', 'delivered', 'cancelled')
   ),
   payment_status text NOT NULL DEFAULT 'pending' CHECK (
     payment_status IN ('pending', 'paid', 'failed', 'refunded')
@@ -383,9 +587,10 @@ CREATE TABLE IF NOT EXISTS public.orders (
   ),
   fulfillment_method text NOT NULL CHECK (fulfillment_method IN ('pickup', 'delivery')),
   customer_name text NOT NULL,
-  customer_email text NOT NULL,
+  customer_email text NOT NULL DEFAULT '',
   customer_phone text NOT NULL,
   shipping_address jsonb,
+  billing_address jsonb,
   currency text NOT NULL DEFAULT 'MXN',
   subtotal_cents integer NOT NULL CHECK (subtotal_cents >= 0),
   discount_cents integer NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
@@ -399,6 +604,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   UNIQUE (tenant_id, order_number)
 );
 
+DROP TRIGGER IF EXISTS trg_orders_updated_at ON public.orders;
 CREATE TRIGGER trg_orders_updated_at
   BEFORE UPDATE ON public.orders
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -431,7 +637,126 @@ CREATE TABLE IF NOT EXISTS public.push_subscriptions (
 );
 
 -- ----------------------------------------------------------------------------
--- 6. Índices compuestos por tenant_id
+-- 7. CMS, Extensibilidad y Media Assets
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.content_assets (
+  id text NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  slot_type text NOT NULL DEFAULT 'Custom Slot',
+  is_online boolean NOT NULL DEFAULT true,
+  online_from timestamptz,
+  online_to timestamptz,
+  body text NOT NULL DEFAULT '',
+  custom_fields jsonb NOT NULL DEFAULT '[]'::jsonb,
+  custom_attributes jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+
+DROP TRIGGER IF EXISTS trg_content_assets_updated_at ON public.content_assets;
+CREATE TRIGGER trg_content_assets_updated_at
+  BEFORE UPDATE ON public.content_assets
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TABLE IF NOT EXISTS public.system_object_types (
+  object_type text NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  attribute_definitions jsonb NOT NULL DEFAULT '[]'::jsonb,
+  attribute_groups jsonb NOT NULL DEFAULT '[]'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, object_type)
+);
+
+CREATE TABLE IF NOT EXISTS public.media_assets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  folder text NOT NULL DEFAULT '',
+  file_name text NOT NULL,
+  storage_path text NOT NULL,
+  public_url text NOT NULL,
+  mime_type text NOT NULL DEFAULT 'image/jpeg',
+  kind text NOT NULL DEFAULT 'image' CHECK (kind IN ('image', 'video')),
+  size_bytes bigint NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, storage_path)
+);
+
+-- ----------------------------------------------------------------------------
+-- 8. Operaciones, QA (Feedback Tickets), Import/Export Jobs y System Logs
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.feedback_tickets (
+  id text NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  type text NOT NULL CHECK (type IN ('feedback', 'bug')),
+  category text NOT NULL,
+  bug_area text,
+  priority text NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+  assignee text NOT NULL DEFAULT 'Sin asignar',
+  rating integer CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
+  message text NOT NULL,
+  steps_to_reproduce text,
+  actual_result text,
+  expected_result text,
+  contact_email text,
+  contact_phone text,
+  contact_info text,
+  attachment_url text,
+  attachment_type text CHECK (attachment_type IS NULL OR attachment_type IN ('image', 'video')),
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
+  internal_notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+
+DROP TRIGGER IF EXISTS trg_feedback_tickets_updated_at ON public.feedback_tickets;
+CREATE TRIGGER trg_feedback_tickets_updated_at
+  BEFORE UPDATE ON public.feedback_tickets
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TABLE IF NOT EXISTS public.ticket_comments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  ticket_id text NOT NULL,
+  author text NOT NULL DEFAULT 'Equipo BM',
+  text text NOT NULL,
+  is_system_event boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (tenant_id, ticket_id) REFERENCES public.feedback_tickets(tenant_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS public.import_export_jobs (
+  id text NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  process text NOT NULL CHECK (process IN ('export', 'import')),
+  entity text NOT NULL,
+  format text NOT NULL CHECK (format IN ('json', 'csv')),
+  filename text NOT NULL,
+  mode text,
+  result_summary text NOT NULL DEFAULT '',
+  status text NOT NULL CHECK (status IN ('completed', 'failed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.system_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid REFERENCES public.tenants(id) ON DELETE CASCADE,
+  level text NOT NULL DEFAULT 'info' CHECK (level IN ('debug', 'info', 'warn', 'error')),
+  source text NOT NULL DEFAULT 'api',
+  message text NOT NULL,
+  context jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ----------------------------------------------------------------------------
+-- 9. Índices compuestos por tenant_id
 -- ----------------------------------------------------------------------------
 
 CREATE INDEX IF NOT EXISTS idx_tenant_users_tenant_user
@@ -447,10 +772,6 @@ CREATE INDEX IF NOT EXISTS idx_products_tenant_master
   ON public.products (tenant_id, master_product_id)
   WHERE master_product_id IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_products_tenant_brand
-  ON public.products (tenant_id, brand)
-  WHERE brand IS NOT NULL;
-
 CREATE INDEX IF NOT EXISTS idx_products_search_vector_gin
   ON public.products USING GIN (search_vector);
 
@@ -463,6 +784,15 @@ CREATE INDEX IF NOT EXISTS idx_product_categories_tenant_category
 CREATE INDEX IF NOT EXISTS idx_product_media_tenant_product_sort
   ON public.product_media (tenant_id, product_id, sort_order);
 
+CREATE INDEX IF NOT EXISTS idx_product_media_tenant_variation_filter_gin
+  ON public.product_media USING GIN (variation_filter);
+
+CREATE INDEX IF NOT EXISTS idx_reviews_tenant_product_created
+  ON public.reviews (tenant_id, product_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_banners_tenant_active_sort
+  ON public.banners (tenant_id, active, sort_order);
+
 CREATE INDEX IF NOT EXISTS idx_inventory_tenant_product
   ON public.inventory_records (tenant_id, product_id, ats);
 
@@ -472,269 +802,166 @@ CREATE INDEX IF NOT EXISTS idx_pricebooks_tenant_type_active
 CREATE INDEX IF NOT EXISTS idx_pricebook_entries_tenant_product
   ON public.pricebook_entries (tenant_id, product_id, pricebook_id);
 
-CREATE INDEX IF NOT EXISTS idx_campaigns_tenant_active_dates
-  ON public.campaigns (tenant_id, is_active, starts_at, ends_at);
-
-CREATE INDEX IF NOT EXISTS idx_promotions_tenant_active_priority
-  ON public.promotions (tenant_id, is_active, scope, priority DESC);
-
 CREATE INDEX IF NOT EXISTS idx_coupons_tenant_code_active
   ON public.coupons (tenant_id, code, is_active);
 
-CREATE INDEX IF NOT EXISTS idx_carts_tenant_status_updated
-  ON public.carts (tenant_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_email
+  ON public.customers (tenant_id, email);
 
-CREATE INDEX IF NOT EXISTS idx_cart_items_tenant_cart
-  ON public.cart_items (tenant_id, cart_id);
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_no
+  ON public.customers (tenant_id, customer_no);
+
+CREATE INDEX IF NOT EXISTS idx_customer_addresses_tenant_customer
+  ON public.customer_addresses (tenant_id, customer_id);
 
 CREATE INDEX IF NOT EXISTS idx_orders_tenant_status_created
   ON public.orders (tenant_id, status, created_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_orders_tenant_customer
+  ON public.orders (tenant_id, customer_id)
+  WHERE customer_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_order_items_tenant_order
   ON public.order_items (tenant_id, order_id);
 
-CREATE INDEX IF NOT EXISTS idx_push_subscriptions_tenant_scope_active
-  ON public.push_subscriptions (tenant_id, role_scope, is_active);
+CREATE INDEX IF NOT EXISTS idx_media_assets_tenant_folder
+  ON public.media_assets (tenant_id, folder);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_tickets_tenant_status
+  ON public.feedback_tickets (tenant_id, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_ticket_comments_tenant_ticket
+  ON public.ticket_comments (tenant_id, ticket_id, created_at ASC);
+
+CREATE INDEX IF NOT EXISTS idx_import_export_jobs_tenant_created
+  ON public.import_export_jobs (tenant_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_system_logs_tenant_created
+  ON public.system_logs (tenant_id, created_at DESC);
 
 -- ----------------------------------------------------------------------------
--- 7. Row Level Security (RLS) estricto por tenant_id
+-- 10. Row Level Security (RLS) estricto por tenant_id
 -- ----------------------------------------------------------------------------
 
-ALTER TABLE public.tenants ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tenants FORCE ROW LEVEL SECURITY;
+DO $$
+DECLARE
+  tbl text;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'tenants',
+    'tenant_settings',
+    'tenant_payment_credentials',
+    'tenant_users',
+    'categories',
+    'products',
+    'product_categories',
+    'product_media',
+    'reviews',
+    'banners',
+    'inventory_records',
+    'pricebooks',
+    'pricebook_entries',
+    'campaigns',
+    'promotions',
+    'coupons',
+    'customers',
+    'customer_addresses',
+    'customer_groups',
+    'customer_group_members',
+    'carts',
+    'cart_items',
+    'orders',
+    'order_items',
+    'push_subscriptions',
+    'content_assets',
+    'system_object_types',
+    'media_assets',
+    'feedback_tickets',
+    'ticket_comments',
+    'import_export_jobs',
+    'system_logs'
+  ]
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', tbl);
+  END LOOP;
+END $$;
 
-ALTER TABLE public.tenant_settings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tenant_settings FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.tenant_payment_credentials ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tenant_payment_credentials FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.tenant_users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tenant_users FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.categories FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.products FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.product_categories ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.product_categories FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.product_media ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.product_media FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.inventory_records ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.inventory_records FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.pricebooks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.pricebooks FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.pricebook_entries ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.pricebook_entries FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.campaigns ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.campaigns FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.promotions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.promotions FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.coupons ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.coupons FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.carts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.carts FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.cart_items ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.cart_items FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.orders FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.order_items FORCE ROW LEVEL SECURITY;
-
-ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.push_subscriptions FORCE ROW LEVEL SECURITY;
-
--- Políticas: tenants
+-- Políticas esenciales de aislamiento por tenant_id
+DROP POLICY IF EXISTS tenants_select_current ON public.tenants;
 CREATE POLICY tenants_select_current ON public.tenants
   FOR SELECT USING (id = public.current_tenant_id() OR public.is_tenant_admin(id));
 
-CREATE POLICY tenants_update_owner ON public.tenants
-  FOR UPDATE USING (public.is_tenant_owner(id))
-  WITH CHECK (public.is_tenant_owner(id));
+DROP POLICY IF EXISTS tenant_settings_isolation ON public.tenant_settings;
+CREATE POLICY tenant_settings_isolation ON public.tenant_settings
+  USING (tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id))
+  WITH CHECK (public.is_tenant_admin(tenant_id));
 
--- Políticas: tenant_settings
-CREATE POLICY tenant_settings_select_current ON public.tenant_settings
-  FOR SELECT USING (tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id));
-
-CREATE POLICY tenant_settings_write_owner ON public.tenant_settings
-  FOR ALL USING (public.is_tenant_owner(tenant_id))
-  WITH CHECK (public.is_tenant_owner(tenant_id));
-
--- Políticas: tenant_payment_credentials (solo owner del tenant)
+DROP POLICY IF EXISTS tenant_payment_credentials_owner_only ON public.tenant_payment_credentials;
 CREATE POLICY tenant_payment_credentials_owner_only ON public.tenant_payment_credentials
-  FOR ALL USING (public.is_tenant_owner(tenant_id))
+  USING (public.is_tenant_owner(tenant_id))
   WITH CHECK (public.is_tenant_owner(tenant_id));
 
--- Políticas: tenant_users
-CREATE POLICY tenant_users_select_admin ON public.tenant_users
-  FOR SELECT USING (public.is_tenant_admin(tenant_id));
+DO $$
+DECLARE
+  tbl text;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'categories',
+    'products',
+    'product_categories',
+    'product_media',
+    'reviews',
+    'banners',
+    'inventory_records',
+    'pricebooks',
+    'pricebook_entries',
+    'campaigns',
+    'promotions',
+    'coupons',
+    'customers',
+    'customer_addresses',
+    'customer_groups',
+    'customer_group_members',
+    'carts',
+    'cart_items',
+    'orders',
+    'order_items',
+    'push_subscriptions',
+    'content_assets',
+    'system_object_types',
+    'media_assets',
+    'feedback_tickets',
+    'ticket_comments',
+    'import_export_jobs',
+    'system_logs'
+  ]
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_%I ON public.%I', tbl, tbl);
+    EXECUTE format(
+      'CREATE POLICY tenant_isolation_%I ON public.%I USING (tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id)) WITH CHECK (tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id))',
+      tbl,
+      tbl
+    );
+  END LOOP;
+END $$;
 
-CREATE POLICY tenant_users_write_owner ON public.tenant_users
-  FOR ALL USING (public.is_tenant_owner(tenant_id))
-  WITH CHECK (public.is_tenant_owner(tenant_id));
+-- ----------------------------------------------------------------------------
+-- 11. Permisos (GRANTs) para roles de Supabase (service_role, authenticated, anon)
+-- ----------------------------------------------------------------------------
 
--- Políticas: catálogo público (lectura aislada por tenant_id, escritura por admin)
-CREATE POLICY categories_select_tenant ON public.categories
-  FOR SELECT USING (
-    (tenant_id = public.current_tenant_id() AND is_active = true)
-    OR public.is_tenant_admin(tenant_id)
-  );
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 
-CREATE POLICY categories_write_admin ON public.categories
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;
 
-CREATE POLICY products_select_tenant ON public.products
-  FOR SELECT USING (
-    (tenant_id = public.current_tenant_id() AND is_online = true)
-    OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY products_write_admin ON public.products
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY product_categories_select_tenant ON public.product_categories
-  FOR SELECT USING (
-    tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY product_categories_write_admin ON public.product_categories
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY product_media_select_tenant ON public.product_media
-  FOR SELECT USING (
-    tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY product_media_write_admin ON public.product_media
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY inventory_records_select_tenant ON public.inventory_records
-  FOR SELECT USING (
-    tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY inventory_records_write_admin ON public.inventory_records
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY pricebooks_select_tenant ON public.pricebooks
-  FOR SELECT USING (
-    (tenant_id = public.current_tenant_id() AND is_active = true)
-    OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY pricebooks_write_admin ON public.pricebooks
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY pricebook_entries_select_tenant ON public.pricebook_entries
-  FOR SELECT USING (
-    tenant_id = public.current_tenant_id() OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY pricebook_entries_write_admin ON public.pricebook_entries
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
--- Políticas: marketing
-CREATE POLICY campaigns_select_tenant ON public.campaigns
-  FOR SELECT USING (
-    (tenant_id = public.current_tenant_id() AND is_active = true)
-    OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY campaigns_write_admin ON public.campaigns
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY promotions_select_tenant ON public.promotions
-  FOR SELECT USING (
-    (tenant_id = public.current_tenant_id() AND is_active = true)
-    OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY promotions_write_admin ON public.promotions
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
--- Cupones: nunca listables públicamente; solo admins del tenant
-CREATE POLICY coupons_admin_only ON public.coupons
-  FOR ALL USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
--- Políticas: carts y cart_items aislados por tenant_id y token de sesión
-CREATE POLICY carts_tenant_session ON public.carts
-  FOR ALL USING (
-    (
-      tenant_id = public.current_tenant_id()
-      AND session_token = current_setting('app.cart_session_token', true)
-    )
-    OR public.is_tenant_admin(tenant_id)
-  )
-  WITH CHECK (
-    tenant_id = public.current_tenant_id()
-    OR public.is_tenant_admin(tenant_id)
-  );
-
-CREATE POLICY cart_items_tenant_session ON public.cart_items
-  FOR ALL USING (
-    (
-      tenant_id = public.current_tenant_id()
-      AND EXISTS (
-        SELECT 1 FROM public.carts c
-        WHERE c.id = cart_items.cart_id
-          AND c.tenant_id = public.current_tenant_id()
-          AND c.session_token = current_setting('app.cart_session_token', true)
-      )
-    )
-    OR public.is_tenant_admin(tenant_id)
-  )
-  WITH CHECK (
-    tenant_id = public.current_tenant_id()
-    OR public.is_tenant_admin(tenant_id)
-  );
-
--- Políticas: orders y order_items
-CREATE POLICY orders_select_admin ON public.orders
-  FOR SELECT USING (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY orders_insert_tenant ON public.orders
-  FOR INSERT WITH CHECK (tenant_id = public.current_tenant_id());
-
-CREATE POLICY orders_update_admin ON public.orders
-  FOR UPDATE USING (public.is_tenant_admin(tenant_id))
-  WITH CHECK (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY order_items_select_admin ON public.order_items
-  FOR SELECT USING (public.is_tenant_admin(tenant_id));
-
-CREATE POLICY order_items_insert_tenant ON public.order_items
-  FOR INSERT WITH CHECK (tenant_id = public.current_tenant_id());
-
--- Políticas: push_subscriptions
-CREATE POLICY push_subscriptions_tenant_policy ON public.push_subscriptions
-  FOR ALL USING (
-    tenant_id = public.current_tenant_id()
-    OR public.is_tenant_admin(tenant_id)
-  )
-  WITH CHECK (
-    tenant_id = public.current_tenant_id()
-    OR public.is_tenant_admin(tenant_id)
-  );
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT ALL PRIVILEGES ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT ALL PRIVILEGES ON SEQUENCES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO service_role;

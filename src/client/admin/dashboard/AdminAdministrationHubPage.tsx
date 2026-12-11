@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { apiFetch } from '../../core/apiClient';
+import { useAdminTenant } from '../layout/AdminTenantContext';
 
-const ADMIN_CARDS = [
+const BASE_ADMIN_CARDS = [
   {
     to: '/admin/system-objects',
     title: 'System Object Types',
@@ -26,7 +29,43 @@ const ADMIN_CARDS = [
   },
 ];
 
+const REPLICATION_CARD = {
+  to: '/admin/replication',
+  title: 'Data Replication',
+  description: 'Sincronización bidireccional (Dev ↔ Prod) de catálogo, preferencias, CMS y Storage.',
+  iconBg: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+  icon: (
+    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <path d="M17 2l4 4-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+      <path d="M7 22l-4-4 4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+    </svg>
+  ),
+};
+
 export function AdminAdministrationHubPage() {
+  const { tenantSlug } = useAdminTenant();
+  const [replicationEnabled, setReplicationEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ enabled?: boolean }>('/admin/replication/status', {
+      headers: { 'x-tenant-slug': tenantSlug },
+    })
+      .then((res) => {
+        if (active) setReplicationEnabled(Boolean(res?.enabled));
+      })
+      .catch(() => {
+        if (active) setReplicationEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tenantSlug]);
+
+  const cards = replicationEnabled ? [...BASE_ADMIN_CARDS, REPLICATION_CARD] : BASE_ADMIN_CARDS;
+
   return (
     <section className="space-y-6">
       <div>
@@ -39,7 +78,7 @@ export function AdminAdministrationHubPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {ADMIN_CARDS.map((card) => (
+        {cards.map((card) => (
           <Link
             key={card.to}
             to={card.to}

@@ -10,11 +10,11 @@
     "build": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "typecheck": "tsc --noEmit",
-    "seed:generate": "tsx scripts/generateSeedSql.ts",
+    "seed:generate": "tsx scripts/export-local-to-seed-sql.ts",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.1",
+    "@supabase/supabase-js": "^2.120.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

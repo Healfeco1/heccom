@@ -9,6 +9,8 @@ import type {
   FeedbackType,
 } from '../../shared/types/feedback.js';
 import { createFeedbackTicket } from '../db/feedbackStore.js';
+import { isSupabaseConfigured } from '../db/supabaseClient.js';
+import { uploadToSupabaseStorage } from '../engines/storageEngine.js';
 import { AppError } from '../middlewares/errorHandler.js';
 
 const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
@@ -134,7 +136,8 @@ function resolveExtension(filename: string, contentType: string): {
   );
 }
 
-async function saveAttachmentToDisk(
+async function saveAttachment(
+  tenantId: string,
   tenantSlug: string,
   file: ParsedMultipartFile
 ): Promise<{ url: string; type: FeedbackAttachmentType }> {
@@ -146,6 +149,22 @@ async function saveAttachmentToDisk(
   }
 
   const { ext, kind } = resolveExtension(file.filename, file.contentType);
+
+  // Si Supabase Storage está configurado, subir a `<tenant_slug>/feedback/<archivo>`
+  if (isSupabaseConfigured()) {
+    const stored = await uploadToSupabaseStorage({
+      tenantId,
+      tenantSlug,
+      category: 'feedback',
+      fileName: file.filename || `evidencia${ext}`,
+      buffer: file.buffer,
+      contentType: file.contentType,
+    });
+    if (stored) {
+      return { url: stored.publicUrl, type: stored.kind };
+    }
+  }
+
   const safeTenant = tenantSlug.replace(/[^a-z0-9_-]/gi, '').toLowerCase();
   const feedbackDir = path.resolve(PUBLIC_DIR, 'uploads', safeTenant, 'feedback');
   await fs.mkdir(feedbackDir, { recursive: true });
@@ -257,7 +276,7 @@ export async function submitFeedback(
     let attachmentUrl: string | null = null;
     let attachmentType: FeedbackAttachmentType | null = null;
     if (file) {
-      const saved = await saveAttachmentToDisk(tenantSlug, file);
+      const saved = await saveAttachment(req.tenant.id, tenantSlug, file);
       attachmentUrl = saved.url;
       attachmentType = saved.type;
     }

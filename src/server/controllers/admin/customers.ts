@@ -17,6 +17,15 @@ import {
 } from '../../db/customerStore.js';
 import { AppError } from '../../middlewares/errorHandler.js';
 
+export function getNextAdminCustomerNo(req: Request, res: Response, next: NextFunction): void {
+  try {
+    if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
+    res.json({ customerNo: generateCustomerNo(req.tenant.slug) });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export function listAdminCustomers(req: Request, res: Response, next: NextFunction): void {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');

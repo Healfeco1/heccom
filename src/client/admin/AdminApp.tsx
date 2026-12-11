@@ -28,6 +28,7 @@ const BmImportExportPage = lazy(() => import('./components/BmImportExportPage'))
 const AdminSettingsPage = lazy(() => import('./settings/AdminSettingsPage'));
 const AdminSystemObjectsPage = lazy(() => import('./system/AdminSystemObjectsPage'));
 const AdminSystemObjectDetailPage = lazy(() => import('./system/AdminSystemObjectDetailPage'));
+const AdminDataReplicationPage = lazy(() => import('./system/AdminDataReplicationPage'));
 
 export function AdminApp() {
   return (
@@ -216,6 +217,9 @@ export function AdminApp() {
             }
           />
           <Route path="system-objects/:objectType" element={<AdminSystemObjectDetailPage />} />
+
+          {/* Administration -> Operaciones -> Data Replication */}
+          <Route path="replication" element={<AdminDataReplicationPage />} />
 
           {/* Alias de compatibilidad */}
           <Route path="products" element={<Navigate to="../catalog/products" replace />} />
