@@ -192,8 +192,10 @@ export function PdpPage() {
   const hasBuyableVariant =
     product.productType === 'standard' ||
     (Boolean(product.variantId) && product.variantId !== product.id);
+  const hasValidPrice = product.price.effectivePriceCents > 0;
   const effectiveStockAvailable = product.inventory.inStock && maxSelectableQty >= minOrderQty;
-  const canAddToCart = hasBuyableVariant && effectiveStockAvailable && !updating && !adding;
+  const canAddToCart =
+    hasBuyableVariant && hasValidPrice && effectiveStockAvailable && !updating && !adding;
 
   const handleAddToCart = async () => {
     if (!canAddToCart) {
@@ -327,8 +329,8 @@ export function PdpPage() {
             <QuantityStepper
               value={quantity}
               min={minOrderQty}
-              max={effectiveStockAvailable ? maxSelectableQty : 0}
-              disabled={!effectiveStockAvailable || adding || updating}
+              max={effectiveStockAvailable && hasValidPrice ? maxSelectableQty : 0}
+              disabled={!effectiveStockAvailable || !hasValidPrice || adding || updating}
               size="md"
               label="Cantidad"
               onChange={(nextQty) => setQuantity(nextQty)}
@@ -345,9 +347,11 @@ export function PdpPage() {
                 ? 'Agregando...'
                 : !hasBuyableVariant
                   ? 'Selecciona una variante'
-                  : effectiveStockAvailable
-                    ? 'Agregar al carrito'
-                    : 'Agotado'}
+                  : !hasValidPrice
+                    ? 'No disponible'
+                    : effectiveStockAvailable
+                      ? 'Agregar al carrito'
+                      : 'Agotado'}
             </button>
           </div>
           {effectiveStockAvailable && (minOrderQty > 1 || maxOrderQty < 99) && (
@@ -356,6 +360,64 @@ export function PdpPage() {
               Máximo {maxSelectableQty} por pedido
             </p>
           )}
+
+          {/* Tarjeta de confianza / asesoría directa para Marca Personal */}
+          {tenant &&
+            (tenant.branding.brandMode === 'personal' || Boolean(tenant.branding.advisorBio)) && (
+              <div className="rounded-2xl border border-neutral-200 bg-neutral-50/80 p-4 dark:border-white/10 dark:bg-neutral-900/80">
+                <div className="flex items-start gap-3">
+                  {tenant.branding.avatarUrl ? (
+                    <img
+                      src={tenant.branding.avatarUrl}
+                      alt={tenant.branding.displayName || tenant.name}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-11 w-11 flex-none rounded-full object-cover ring-1 ring-neutral-200 dark:ring-white/15"
+                    />
+                  ) : (
+                    <span
+                      className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-xs font-bold text-white"
+                      style={{ backgroundColor: tenant.branding.primaryColor ?? '#111827' }}
+                    >
+                      {(tenant.branding.displayName || tenant.name).slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                        {tenant.branding.displayName || tenant.name}
+                      </p>
+                      {tenant.branding.tagline && (
+                        <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {tenant.branding.tagline}
+                        </span>
+                      )}
+                    </div>
+                    {tenant.branding.advisorBio && (
+                      <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+                        {tenant.branding.advisorBio}
+                      </p>
+                    )}
+                    {tenant.whatsappPhone && (
+                      <div className="pt-1.5">
+                        <a
+                          href={`https://wa.me/${tenant.whatsappPhone.replace(/[^\d]/g, '')}?text=${encodeURIComponent(
+                            `Hola ${tenant.branding.displayName || tenant.name}, tengo dudas sobre "${product.name}" (SKU: ${product.sku}). ¿Me puedes asesorar?`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/30 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                        >
+                          <span>¿Tienes dudas? Asesoría directa conmigo</span>
+                          <span aria-hidden="true">↗</span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
           {product.description && (
             <PdpAccordion

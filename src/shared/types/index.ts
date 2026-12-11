@@ -5,3 +5,6 @@ export * from './cart.js';
 export * from './order.js';
 export * from './marketing.js';
 export * from './review.js';
+export * from './systemObject.js';
+export * from './contentAsset.js';
+export * from './customer.js';

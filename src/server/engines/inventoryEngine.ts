@@ -31,8 +31,14 @@ export interface AvailabilityCheckResult {
  */
 export class InventoryEngine {
   public getVariantInventory(index: CatalogIndex, productId: string): ProductInventory {
+    const product = index.byId.get(productId);
     const record = index.snapshot.inventory[productId];
-    return buildProductInventory(record?.atsQuantity ?? 0, record?.perpetual ?? false);
+    const masterInv =
+      product?.type === 'variation' && product.masterId
+        ? index.snapshot.inventory[product.masterId]
+        : undefined;
+    const perpetual = Boolean(record?.perpetual || masterInv?.perpetual);
+    return buildProductInventory(record?.atsQuantity ?? 0, perpetual);
   }
 
   public getProductInventory(index: CatalogIndex, product: CatalogProduct): ProductInventory {
@@ -65,8 +71,13 @@ export class InventoryEngine {
     if (isMockDataMode()) {
       const catalog = await getCatalogRepository().getCatalog(tenantId);
       const record = catalog.inventory[productId];
+      const product = catalog.products.find((p) => p.id === productId);
+      const masterRecord =
+        product?.type === 'variation' && product.masterId
+          ? catalog.inventory[product.masterId]
+          : undefined;
       const ats = Math.max(0, record?.atsQuantity ?? 0);
-      const perpetual = Boolean(record?.perpetual);
+      const perpetual = Boolean(record?.perpetual || masterRecord?.perpetual);
       return {
         available: perpetual || ats >= requestedQuantity,
         ats,

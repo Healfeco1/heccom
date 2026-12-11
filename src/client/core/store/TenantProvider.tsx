@@ -25,7 +25,11 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     apiFetch<{ tenant: PublicTenant | null }>('/tenant', { signal: controller.signal })
       .then(({ tenant }) => {
         if (!tenant) throw new Error('Tienda no encontrada');
-        document.title = tenant.name;
+        const pageTitle =
+          tenant.branding.brandMode === 'personal' && tenant.branding.displayName
+            ? tenant.branding.displayName
+            : tenant.name;
+        document.title = pageTitle;
         applyDynamicFavicon(tenant.faviconUrl);
         setState({ status: 'ready', tenant, error: null });
       })

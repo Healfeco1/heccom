@@ -4,9 +4,12 @@ import express, { Router } from 'express';
 import { adminRouter } from './controllers/admin/index.js';
 import * as cartController from './controllers/cart.js';
 import * as checkoutController from './controllers/checkout.js';
+import { getPublicContentAsset } from './controllers/content.js';
+import { submitFeedback } from './controllers/feedback.js';
 import * as productController from './controllers/product.js';
 import * as reviewsController from './controllers/reviews.js';
 import * as searchController from './controllers/search.js';
+import * as storefrontAuthController from './controllers/storefrontAuth.js';
 import { getPublicTenant } from './controllers/tenant.js';
 import { cacheControl } from './middlewares/cacheControl.js';
 import { errorHandler } from './middlewares/errorHandler.js';
@@ -17,7 +20,7 @@ export function createApp() {
 
   app.disable('x-powered-by');
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -30,7 +33,7 @@ export function createApp() {
   const apiRouter = Router();
   apiRouter.use(tenantResolver);
 
-  apiRouter.get('/tenant', cacheControl({ maxAgeSeconds: 60 }), getPublicTenant);
+  apiRouter.get('/tenant', cacheControl({ maxAgeSeconds: 0, isPrivate: true }), getPublicTenant);
 
   // Endpoints equivalentes SFRA — Search
   apiRouter.get(
@@ -62,6 +65,16 @@ export function createApp() {
   apiRouter.get('/reviews', cacheControl({ maxAgeSeconds: 30 }), reviewsController.getReviews);
   apiRouter.post('/reviews/:id/helpful', reviewsController.voteHelpful);
 
+  // Content Assets / Slots públicos
+  apiRouter.get('/content/:id', cacheControl({ maxAgeSeconds: 0, isPrivate: true }), getPublicContentAsset);
+
+  // Feedback, Encuesta de Satisfacción y Reporte de Errores (Tickets QA)
+  apiRouter.post(
+    '/feedback',
+    express.raw({ type: 'multipart/form-data', limit: '30mb' }),
+    submitFeedback
+  );
+
   // Endpoints equivalentes SFRA — Cart
   apiRouter.get('/cart', cacheControl({ maxAgeSeconds: 0, isPrivate: true }), cartController.getCart);
   apiRouter.get(
@@ -75,6 +88,34 @@ export function createApp() {
 
   // Endpoints equivalentes SFRA — Checkout
   apiRouter.post('/checkout/place-order', checkoutController.placeOrder);
+  apiRouter.post('/orders', checkoutController.placeOrder);
+
+  // Cuenta de Cliente Storefront (/api/storefront/auth/*, /api/storefront/account/*, /api/storefront/orders/track)
+  apiRouter.post('/storefront/auth/register', storefrontAuthController.registerCustomer);
+  apiRouter.post('/storefront/auth/login', storefrontAuthController.loginCustomer);
+  apiRouter.post('/storefront/auth/forgot-password', storefrontAuthController.forgotPassword);
+  apiRouter.post('/storefront/auth/reset-password', storefrontAuthController.resetPassword);
+  apiRouter.get(
+    '/storefront/account/me',
+    cacheControl({ maxAgeSeconds: 0, isPrivate: true }),
+    storefrontAuthController.getAccountMe
+  );
+  apiRouter.patch('/storefront/account/me', storefrontAuthController.updateAccountMe);
+  apiRouter.get(
+    '/storefront/account/orders',
+    cacheControl({ maxAgeSeconds: 0, isPrivate: true }),
+    storefrontAuthController.getAccountOrders
+  );
+  apiRouter.post('/storefront/account/addresses', storefrontAuthController.saveAccountAddress);
+  apiRouter.patch(
+    '/storefront/account/addresses/:addressId',
+    storefrontAuthController.saveAccountAddress
+  );
+  apiRouter.delete(
+    '/storefront/account/addresses/:addressId',
+    storefrontAuthController.removeAccountAddress
+  );
+  apiRouter.post('/storefront/orders/track', storefrontAuthController.trackGuestOrder);
 
   // Business Manager Lite (/api/admin/*)
   apiRouter.use('/admin', adminRouter);

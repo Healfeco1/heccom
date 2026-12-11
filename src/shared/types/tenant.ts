@@ -3,8 +3,11 @@ export type TenantRole = 'owner' | 'staff';
 export type TenantStatus = 'active' | 'suspended' | 'trial';
 
 export interface PromoBanner {
+  id?: string;
   text: string;
+  url?: string;
   link?: string;
+  active?: boolean;
 }
 
 export interface StorefrontFeatures {
@@ -41,12 +44,19 @@ export const DEFAULT_FOOTER_CONFIG: TenantFooterConfig = {
   business_hours: [],
 };
 
+export type TenantBrandMode = 'logo' | 'personal';
+
 export interface TenantBranding {
+  brandMode?: TenantBrandMode;
   logoPath?: string | null;
   faviconPath?: string | null;
+  avatarUrl?: string | null;
+  displayName?: string | null;
   primaryColor?: string;
   accentColor?: string;
   tagline?: string | null;
+  advisorBio?: string | null;
+  distributorDisclaimer?: string | null;
 }
 
 export interface TenantBankDetails {
@@ -74,6 +84,30 @@ export interface TenantPaymentMethodsConfig {
   mercadopago: boolean;
 }
 
+export interface ShippingMethodConfig {
+  id: string;
+  name: string;
+  description: string;
+  baseCostCents: number;
+  freeOverCents: number | null;
+  estimatedTime: string;
+  fulfillmentType: 'delivery' | 'pickup';
+  active: boolean;
+  isDefault: boolean;
+}
+
+export type AdminPaymentKind = 'spei' | 'cash' | 'card';
+
+export interface PaymentMethodConfig {
+  id: string;
+  name: string;
+  type: AdminPaymentKind;
+  checkoutCode: 'bank_transfer' | 'cash_on_delivery' | 'pay_in_store' | 'stripe' | 'mercadopago';
+  active: boolean;
+  instructions: string;
+  bankDetails?: TenantBankDetails;
+}
+
 export interface TenantSettings {
   id: string;
   tenant_id: string;
@@ -86,6 +120,7 @@ export interface TenantSettings {
   storefront_features: StorefrontFeatures;
   min_order_qty: number;
   max_order_qty: number;
+  free_shipping_min_cents?: number | null;
   footer_config: TenantFooterConfig;
   whatsapp_phone: string | null;
   notification_email: string | null;
@@ -94,6 +129,7 @@ export interface TenantSettings {
   delivery_enabled: boolean;
   pickup_enabled: boolean;
   payment_methods: TenantPaymentMethodsConfig;
+  custom_attributes?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }

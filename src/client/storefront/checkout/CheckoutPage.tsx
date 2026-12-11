@@ -2,13 +2,16 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type {
   CartViewModel,
+  CustomerAddress,
   FulfillmentMethod,
   PaymentMethod,
   PlaceOrderResult,
+  PublicCustomer,
   ShippingAddress,
 } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
 import { useCart, useTenant } from '../../core/store';
+import { useCustomerAuth } from '../../core/store/CustomerAuthProvider';
 
 const GUEST_PROFILE_KEY = 'heccom.guestCheckoutProfile';
 
@@ -89,6 +92,7 @@ function saveGuestProfile(profile: StoredGuestProfile): void {
 export function CheckoutPage() {
   const { tenant } = useTenant();
   const { syncCartCount } = useCart();
+  const { customer, isAuthenticated, setSession, refreshCustomer } = useCustomerAuth();
 
   const [cart, setCart] = useState<CartViewModel | null>(null);
   const [loading, setLoading] = useState(true);
@@ -116,6 +120,53 @@ export function CheckoutPage() {
   const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod>('pickup');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bank_transfer');
   const [notes, setNotes] = useState('');
+
+  // Direcciones guardadas y facturación (SFRA)
+  const [selectedShippingAddrId, setSelectedShippingAddrId] = useState<string>('new');
+  const [saveShippingAddress, setSaveShippingAddress] = useState(true);
+  const [billingSameAsShipping, setBillingSameAsShipping] = useState(true);
+  const [selectedBillingAddrId, setSelectedBillingAddrId] = useState<string>('new');
+  const [billingAddress, setBillingAddress] = useState<ShippingAddress>({ ...EMPTY_ADDRESS });
+  const [saveBillingAddress, setSaveBillingAddress] = useState(true);
+
+  // Registro rápido post-checkout para invitados
+  const [guestPassword, setGuestPassword] = useState('');
+  const [showGuestPassword, setShowGuestPassword] = useState(false);
+  const [guestRegLoading, setGuestRegLoading] = useState(false);
+  const [guestRegError, setGuestRegError] = useState<string | null>(null);
+  const [guestAccountCreated, setGuestAccountCreated] = useState(false);
+
+  const toShippingFromSaved = (addr: CustomerAddress): ShippingAddress => ({
+    street: [addr.street, addr.extNumber, addr.intNumber].filter(Boolean).join(' '),
+    neighborhood: addr.neighborhood ?? '',
+    city: addr.city,
+    state: addr.state,
+    postalCode: addr.postalCode,
+    reference: addr.references ?? '',
+  });
+
+  // Prellenar perfil y direcciones predeterminadas cuando el cliente está autenticado
+  useEffect(() => {
+    if (!customer) return;
+    if (customer.name) setCustomerName(customer.name);
+    if (customer.phone) setCustomerPhone(customer.phone);
+    if (customer.email) setCustomerEmail(customer.email);
+
+    if (customer.addresses.length > 0) {
+      const defShip =
+        customer.addresses.find((a) => a.isDefaultShipping) ?? customer.addresses[0];
+      if (defShip) {
+        setSelectedShippingAddrId(defShip.id);
+        setAddress(toShippingFromSaved(defShip));
+      }
+      const defBill =
+        customer.addresses.find((a) => a.isDefaultBilling) ?? customer.addresses[0];
+      if (defBill) {
+        setSelectedBillingAddrId(defBill.id);
+        setBillingAddress(toShippingFromSaved(defBill));
+      }
+    }
+  }, [customer]);
 
   useEffect(() => {
     if (!tenant) return;
@@ -243,12 +294,28 @@ export function CheckoutPage() {
           fulfillmentMethod,
           paymentMethod,
           shippingAddress: fulfillmentMethod === 'delivery' ? address : null,
+          billingAddress: billingSameAsShipping
+            ? fulfillmentMethod === 'delivery'
+              ? address
+              : null
+            : billingAddress,
+          saveShippingAddress:
+            isAuthenticated && fulfillmentMethod === 'delivery' && selectedShippingAddrId === 'new'
+              ? saveShippingAddress
+              : false,
+          saveBillingAddress:
+            isAuthenticated && !billingSameAsShipping && selectedBillingAddrId === 'new'
+              ? saveBillingAddress
+              : false,
           notes: notes.trim() || undefined,
         }),
       });
 
       setConfirmation(result);
       syncCartCount(0);
+      if (isAuthenticated && (saveShippingAddress || saveBillingAddress)) {
+        void refreshCustomer();
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo confirmar tu pedido');
@@ -296,6 +363,123 @@ export function CheckoutPage() {
             >
               Enviar pedido por WhatsApp
             </a>
+          </div>
+        )}
+
+        {/* Registro post-checkout para invitados */}
+        {!isAuthenticated && !confirmation.emailHasAccount && order.customer_email && !guestAccountCreated && (
+          <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-5 dark:border-blue-500/30 dark:bg-blue-950/20">
+            <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
+              ¿Quieres guardar tus datos y rastrear tu pedido?
+            </h2>
+            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+              Solo crea una contraseña y vincularemos tu orden{' '}
+              <strong className="font-mono">{order.order_number}</strong> automáticamente a tu
+              cuenta.
+            </p>
+
+            <div className="mt-3 grid gap-2 rounded-xl border border-neutral-200 bg-white p-3 text-xs dark:border-white/10 dark:bg-neutral-900 sm:grid-cols-3">
+              <div>
+                <span className="text-neutral-400">Nombre</span>
+                <p className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  {order.customer_name}
+                </p>
+              </div>
+              <div>
+                <span className="text-neutral-400">Correo</span>
+                <p className="truncate font-semibold text-neutral-900 dark:text-neutral-100">
+                  {order.customer_email}
+                </p>
+              </div>
+              <div>
+                <span className="text-neutral-400">Teléfono</span>
+                <p className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  {order.customer_phone}
+                </p>
+              </div>
+            </div>
+
+            {guestRegError && (
+              <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{guestRegError}</p>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setGuestRegError(null);
+                setGuestRegLoading(true);
+                try {
+                  const res = await apiFetch<{ token: string; customer: PublicCustomer }>(
+                    '/storefront/auth/register',
+                    {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        name: order.customer_name,
+                        email: order.customer_email,
+                        phone: order.customer_phone,
+                        password: guestPassword,
+                      }),
+                    }
+                  );
+                  setSession(res.token, res.customer);
+                  setGuestAccountCreated(true);
+                } catch (err) {
+                  setGuestRegError(
+                    err instanceof Error ? err.message : 'No se pudo crear la cuenta'
+                  );
+                } finally {
+                  setGuestRegLoading(false);
+                }
+              }}
+              className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-end"
+            >
+              <div className="flex-1">
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                  Crea una contraseña *
+                  <div className="relative mt-1">
+                    <input
+                      type={showGuestPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={guestPassword}
+                      onChange={(e) => setGuestPassword(e.target.value)}
+                      placeholder="Mínimo 6 caracteres"
+                      className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 pr-14 text-sm text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGuestPassword((v) => !v)}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[11px] font-semibold text-neutral-500 hover:text-neutral-800 dark:text-neutral-400"
+                    >
+                      {showGuestPassword ? 'Ocultar' : 'Ver'}
+                    </button>
+                  </div>
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={guestRegLoading || guestPassword.length < 6}
+                style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+                className="rounded-full px-5 py-2.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+              >
+                {guestRegLoading ? 'Creando...' : 'Crear mi cuenta'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {guestAccountCreated && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm dark:border-emerald-500/30 dark:bg-emerald-950/30">
+            <p className="font-medium text-emerald-800 dark:text-emerald-200">
+              ✓ ¡Cuenta creada! Tu pedido <strong>{order.order_number}</strong> ya está vinculado a
+              tu historial.
+            </p>
+            <Link
+              to="/account/orders"
+              className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              Ver mis pedidos →
+            </Link>
           </div>
         )}
 
@@ -824,74 +1008,256 @@ export function CheckoutPage() {
               )}
 
               {fulfillmentMethod === 'delivery' && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block text-sm sm:col-span-2">
-                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Calle y número *</span>
-                    <input
-                      type="text"
-                      required
-                      value={address.street}
-                      onChange={(e) => setAddress({ ...address, street: e.target.value })}
-                      placeholder="Calle, número exterior e interior"
-                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
-                    />
-                  </label>
+                <div className="space-y-3">
+                  {/* Selector de direcciones guardadas si está logueado */}
+                  {isAuthenticated && customer && customer.addresses.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                        Tus direcciones guardadas
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {customer.addresses.map((saved) => {
+                          const active = selectedShippingAddrId === saved.id;
+                          return (
+                            <button
+                              key={saved.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedShippingAddrId(saved.id);
+                                setAddress(toShippingFromSaved(saved));
+                              }}
+                              className={`rounded-xl border p-3 text-left text-xs transition ${
+                                active
+                                  ? 'border-neutral-900 bg-neutral-100 dark:border-white dark:bg-neutral-800'
+                                  : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-white/15 dark:bg-neutral-900'
+                              }`}
+                            >
+                              <p className="font-bold text-neutral-900 dark:text-neutral-100">
+                                {saved.label || saved.id}
+                                {saved.isDefaultShipping ? ' (Predeterminada)' : ''}
+                              </p>
+                              <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                                {[saved.street, saved.city, saved.postalCode]
+                                  .filter(Boolean)
+                                  .join(', ')}
+                              </p>
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedShippingAddrId('new');
+                            setAddress({ ...EMPTY_ADDRESS });
+                          }}
+                          className={`rounded-xl border border-dashed p-3 text-left text-xs font-semibold transition ${
+                            selectedShippingAddrId === 'new'
+                              ? 'border-neutral-900 bg-neutral-100 text-neutral-900 dark:border-white dark:bg-neutral-800 dark:text-white'
+                              : 'border-neutral-300 text-neutral-600 hover:border-neutral-500 dark:border-white/20 dark:text-neutral-300'
+                          }`}
+                        >
+                          + Usar una dirección nueva
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                  <label className="block text-sm">
-                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Colonia</span>
-                    <input
-                      type="text"
-                      value={address.neighborhood ?? ''}
-                      onChange={(e) => setAddress({ ...address, neighborhood: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
-                    />
-                  </label>
+                  {(!isAuthenticated ||
+                    !customer ||
+                    customer.addresses.length === 0 ||
+                    selectedShippingAddrId === 'new') && (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block text-sm sm:col-span-2">
+                          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                            Calle y número *
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            value={address.street}
+                            onChange={(e) => setAddress({ ...address, street: e.target.value })}
+                            placeholder="Calle, número exterior e interior"
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                          />
+                        </label>
 
-                  <label className="block text-sm">
-                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Código postal *</span>
-                    <input
-                      type="text"
-                      required
-                      value={address.postalCode}
-                      onChange={(e) => setAddress({ ...address, postalCode: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
-                    />
-                  </label>
+                        <label className="block text-sm">
+                          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                            Colonia
+                          </span>
+                          <input
+                            type="text"
+                            value={address.neighborhood ?? ''}
+                            onChange={(e) =>
+                              setAddress({ ...address, neighborhood: e.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                          />
+                        </label>
 
-                  <label className="block text-sm">
-                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Ciudad *</span>
-                    <input
-                      type="text"
-                      required
-                      value={address.city}
-                      onChange={(e) => setAddress({ ...address, city: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
-                    />
-                  </label>
+                        <label className="block text-sm">
+                          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                            Código postal *
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            value={address.postalCode}
+                            onChange={(e) => setAddress({ ...address, postalCode: e.target.value })}
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                          />
+                        </label>
 
-                  <label className="block text-sm">
-                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Estado *</span>
-                    <input
-                      type="text"
-                      required
-                      value={address.state}
-                      onChange={(e) => setAddress({ ...address, state: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
-                    />
-                  </label>
+                        <label className="block text-sm">
+                          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                            Ciudad *
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            value={address.city}
+                            onChange={(e) => setAddress({ ...address, city: e.target.value })}
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                          />
+                        </label>
 
-                  <label className="block text-sm sm:col-span-2">
-                    <span className="font-medium text-neutral-700 dark:text-neutral-300">Referencias (opcional)</span>
-                    <input
-                      type="text"
-                      value={address.reference ?? ''}
-                      onChange={(e) => setAddress({ ...address, reference: e.target.value })}
-                      placeholder="Entre calles, color de fachada, horario..."
-                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
-                    />
-                  </label>
+                        <label className="block text-sm">
+                          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                            Estado *
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            value={address.state}
+                            onChange={(e) => setAddress({ ...address, state: e.target.value })}
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                          />
+                        </label>
+
+                        <label className="block text-sm sm:col-span-2">
+                          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                            Referencias (opcional)
+                          </span>
+                          <input
+                            type="text"
+                            value={address.reference ?? ''}
+                            onChange={(e) => setAddress({ ...address, reference: e.target.value })}
+                            placeholder="Entre calles, color de fachada, horario..."
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                          />
+                        </label>
+                      </div>
+
+                      {isAuthenticated && (
+                        <label className="inline-flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
+                          <input
+                            type="checkbox"
+                            checked={saveShippingAddress}
+                            onChange={(e) => setSaveShippingAddress(e.target.checked)}
+                          />
+                          Guardar esta dirección en mi cuenta
+                        </label>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
+
+              {/* Sección de Dirección de Facturación (SFRA) */}
+              <div className="space-y-3 border-t border-neutral-200 pt-3 dark:border-white/10">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                  <input
+                    type="checkbox"
+                    checked={billingSameAsShipping}
+                    onChange={(e) => setBillingSameAsShipping(e.target.checked)}
+                  />
+                  La dirección de facturación es igual a la de envío
+                </label>
+
+                {!billingSameAsShipping && (
+                  <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3.5 dark:border-white/10 dark:bg-neutral-800/30">
+                    {isAuthenticated && customer && customer.addresses.length > 0 && (
+                      <select
+                        value={selectedBillingAddrId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSelectedBillingAddrId(val);
+                          if (val === 'new') {
+                            setBillingAddress({ ...EMPTY_ADDRESS });
+                          } else {
+                            const found = customer.addresses.find((a) => a.id === val);
+                            if (found) setBillingAddress(toShippingFromSaved(found));
+                          }
+                        }}
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
+                      >
+                        {customer.addresses.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.label} — {a.street}, {a.city}
+                            {a.isDefaultBilling ? ' (Facturación predeterminada)' : ''}
+                          </option>
+                        ))}
+                        <option value="new">+ Capturar dirección de facturación nueva</option>
+                      </select>
+                    )}
+
+                    {(!isAuthenticated ||
+                      !customer ||
+                      customer.addresses.length === 0 ||
+                      selectedBillingAddrId === 'new') && (
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          placeholder="Calle y número (Facturación) *"
+                          value={billingAddress.street}
+                          onChange={(e) =>
+                            setBillingAddress({ ...billingAddress, street: e.target.value })
+                          }
+                          className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100 sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Ciudad *"
+                          value={billingAddress.city}
+                          onChange={(e) =>
+                            setBillingAddress({ ...billingAddress, city: e.target.value })
+                          }
+                          className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Estado *"
+                          value={billingAddress.state}
+                          onChange={(e) =>
+                            setBillingAddress({ ...billingAddress, state: e.target.value })
+                          }
+                          className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Código postal *"
+                          value={billingAddress.postalCode}
+                          onChange={(e) =>
+                            setBillingAddress({ ...billingAddress, postalCode: e.target.value })
+                          }
+                          className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-100"
+                        />
+                        {isAuthenticated && (
+                          <label className="inline-flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300 sm:col-span-2">
+                            <input
+                              type="checkbox"
+                              checked={saveBillingAddress}
+                              onChange={(e) => setSaveBillingAddress(e.target.checked)}
+                            />
+                            Guardar dirección de facturación en mi cuenta
+                          </label>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <button
                 type="submit"

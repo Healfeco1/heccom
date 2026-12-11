@@ -6,13 +6,19 @@ import {
   sortAttributeNames,
 } from '../../shared/helpers/attributeDisplay.js';
 import { getDisImageUrl } from '../../shared/helpers/disImageHelper.js';
+import { resolveProductImages } from '../../shared/helpers/resolveProductImages.js';
 import type {
   ProductAttributeGroup,
   ProductFull,
   ProductSwatch,
   ProductTile,
 } from '../../shared/types/index.js';
-import { getCatalogIndex, getOnlineVariants, type CatalogIndex } from '../db/catalogIndex.js';
+import {
+  getCatalogIndex,
+  getOnlineVariants,
+  isProductEffectivelyOnline,
+  type CatalogIndex,
+} from '../db/catalogIndex.js';
 import type { CatalogProduct } from '../db/catalogTypes.js';
 import { getCatalogRepository } from '../db/catalogRepository.js';
 import { createProductFullModel } from '../models/productFullModel.js';
@@ -109,12 +115,13 @@ export class ProductEngine {
   ): ProductFull | null {
     let product = index.bySlug.get(slug);
     if (!product) return null;
+    if (!isProductEffectivelyOnline(product)) return null;
 
     let selection = requestedSelection;
     // Un slug de variación abre la ficha del master con esa variante preseleccionada.
     if (product.type === 'variation') {
       const master = product.masterId ? index.byId.get(product.masterId) : undefined;
-      if (!master) return null;
+      if (!master || !isProductEffectivelyOnline(master)) return null;
       selection = { ...product.variationAttributes };
       changedAttribute = undefined;
       product = master;
@@ -257,21 +264,31 @@ export class ProductEngine {
     });
   }
 
-  /** Galería filtrada por los atributos seleccionados (`variation_filter`). */
+  /** Galería resuelta con cascada de herencia (variación -> master por color -> master base). */
   private filterGallery(
     index: CatalogIndex,
     product: CatalogProduct,
     variant: CatalogProduct,
     selected: Record<string, string>
   ) {
-    const own = index.mediaByProduct.get(product.id) ?? [];
-    const variantOwn = variant.id === product.id ? [] : (index.mediaByProduct.get(variant.id) ?? []);
-    const images = [...own, ...variantOwn].filter((m) => m.type === 'image');
-
-    const matching = images.filter((m) =>
-      Object.entries(m.variationFilter).every(([name, value]) => selected[name] === value)
+    const masterImages = (index.mediaByProduct.get(product.id) ?? []).filter(
+      (m) => m.type === 'image'
     );
-    return matching.length > 0 ? matching : images;
+    const variantImages =
+      variant.id === product.id
+        ? []
+        : (index.mediaByProduct.get(variant.id) ?? []).filter((m) => m.type === 'image');
+
+    const mergedAttrs =
+      Object.keys(variant.variationAttributes).length > 0
+        ? { ...selected, ...variant.variationAttributes }
+        : selected;
+
+    const resolved = resolveProductImages(
+      { media: variantImages, variationAttributes: mergedAttrs },
+      { media: masterImages }
+    );
+    return resolved.images;
   }
 
   private categorySlugsOf(index: CatalogIndex, productId: string): string[] {
@@ -282,7 +299,7 @@ export class ProductEngine {
 
   private tileSwatches(index: CatalogIndex, master: CatalogProduct): ProductSwatch[] {
     const variants = getOnlineVariants(index, master);
-    const mediaList = (index.mediaByProduct.get(master.id) ?? []).filter(
+    const masterMedia = (index.mediaByProduct.get(master.id) ?? []).filter(
       (m) => m.type === 'image'
     );
     const colors = Array.from(
@@ -291,10 +308,14 @@ export class ProductEngine {
 
     return colors.map((value) => {
       const matchingVariant = variants.find((v) => v.variationAttributes.color === value);
-      const matchingMedia = mediaList.find(
-        (m) => m.variationFilter.color === value || m.swatchValue === value
+      const variantMedia = matchingVariant
+        ? (index.mediaByProduct.get(matchingVariant.id) ?? []).filter((m) => m.type === 'image')
+        : [];
+      const resolved = resolveProductImages(
+        { media: variantMedia, variationAttributes: { color: value } },
+        { media: masterMedia }
       );
-      const imagePath = matchingMedia?.path ?? matchingVariant?.primaryImagePath ?? null;
+      const imagePath = resolved.images[0]?.path ?? matchingVariant?.primaryImagePath ?? null;
 
       return {
         attributeName: 'color',

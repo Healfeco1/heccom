@@ -15,7 +15,7 @@ import type {
   SearchSuggestionItem,
   SearchSuggestionsResult,
 } from '../../shared/types/index.js';
-import type { CatalogIndex } from '../db/catalogIndex.js';
+import { isProductEffectivelyOnline, type CatalogIndex } from '../db/catalogIndex.js';
 import type { CatalogProduct } from '../db/catalogTypes.js';
 import { inventoryEngine } from './inventoryEngine.js';
 import { loadCatalogIndex, productEngine } from './productEngine.js';
@@ -86,16 +86,30 @@ const candidateCache: Record<Scope, WeakMap<CatalogIndex, Candidate[]>> = {
 };
 
 function getCandidates(index: CatalogIndex, scope: Scope): Candidate[] {
-  const cached = candidateCache[scope].get(index);
-  if (cached) return cached;
+  const hasScheduledProducts = index.snapshot.products.some(
+    (p) => Boolean(p.onlineFrom || p.onlineTo)
+  );
+  if (!hasScheduledProducts) {
+    const cached = candidateCache[scope].get(index);
+    if (cached) return cached;
+  }
 
+  const now = Date.now();
   const candidates: Candidate[] = [];
   index.snapshot.products.forEach((product, order) => {
     if (product.type === 'variation') return;
-    if (scope === 'storefront' && !(product.isOnline && product.isSearchable)) return;
+    if (
+      scope === 'storefront' &&
+      !(isProductEffectivelyOnline(product, now) && product.isSearchable)
+    ) {
+      return;
+    }
 
     const allVariants = index.variationsByMaster.get(product.id) ?? [];
-    const variants = scope === 'storefront' ? allVariants.filter((v) => v.isOnline) : allVariants;
+    const variants =
+      scope === 'storefront'
+        ? allVariants.filter((v) => isProductEffectivelyOnline(v, now))
+        : allVariants;
     if (product.type === 'master' && variants.length === 0 && scope === 'storefront') return;
 
     const categoryIds = new Set(index.snapshot.productCategories[product.id] ?? []);

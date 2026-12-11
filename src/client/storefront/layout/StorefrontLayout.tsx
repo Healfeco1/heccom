@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useSearchParams } from 'react-router-dom';
 import { CartProvider } from '../../core/store/CartProvider';
+import { CustomerAuthProvider, useCustomerAuth } from '../../core/store/CustomerAuthProvider';
 import { TenantProvider } from '../../core/store/TenantProvider';
 import { useCart, useTenant } from '../../core/store';
 import { ThemeToggle } from '../../core/theme/ThemeToggle';
@@ -14,6 +15,8 @@ const HOVER_CLOSE_DELAY_MS = 180;
 
 function StorefrontShell() {
   const { status, tenant, error } = useTenant();
+  const { customer, isAuthenticated, logout } = useCustomerAuth();
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const {
     itemCount,
     miniCartOpen,
@@ -124,8 +127,35 @@ function StorefrontShell() {
               </button>
             )}
 
-            <Link to="/" className="flex min-w-0 items-center">
-              {tenant?.logoUrl ? (
+            <Link to="/" className="flex min-w-0 items-center gap-2.5">
+              {tenant?.branding.brandMode === 'personal' ? (
+                <>
+                  {tenant.branding.avatarUrl ? (
+                    <img
+                      src={tenant.branding.avatarUrl}
+                      alt={tenant.branding.displayName || tenant.name}
+                      className="h-9 w-9 flex-none rounded-full object-cover ring-1 ring-neutral-200 dark:ring-white/15"
+                    />
+                  ) : (
+                    <span
+                      className="flex h-9 w-9 flex-none items-center justify-center rounded-full text-xs font-bold text-white"
+                      style={{ backgroundColor: primary }}
+                    >
+                      {(tenant.branding.displayName || tenant.name).slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="min-w-0 leading-tight">
+                    <span className="block truncate text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                      {tenant.branding.displayName || tenant.name}
+                    </span>
+                    {tenant.branding.tagline && (
+                      <span className="block truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                        {tenant.branding.tagline}
+                      </span>
+                    )}
+                  </span>
+                </>
+              ) : tenant?.logoUrl ? (
                 <img
                   src={tenant.logoUrl}
                   alt={tenant.name}
@@ -148,6 +178,84 @@ function StorefrontShell() {
 
           <nav className="ml-auto flex items-center gap-2.5 text-sm font-medium">
             <ThemeToggle />
+
+            {/* Botón discreto de Cuenta a la izquierda de Carrito */}
+            {isAuthenticated && customer ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen((o) => !o)}
+                  aria-expanded={accountMenuOpen}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                    style={{ backgroundColor: primary }}
+                  >
+                    {(customer.firstName || customer.name).slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="hidden max-w-[90px] truncate sm:inline">
+                    {customer.firstName || customer.name.split(' ')[0]}
+                  </span>
+                </button>
+                {accountMenuOpen && (
+                  <div
+                    onMouseLeave={() => setAccountMenuOpen(false)}
+                    className="absolute right-0 z-50 mt-1.5 w-44 overflow-hidden rounded-xl border border-neutral-200 bg-white py-1 text-xs shadow-xl dark:border-white/10 dark:bg-neutral-900"
+                  >
+                    <Link
+                      to="/account/orders"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="block px-3.5 py-2 text-neutral-700 hover:bg-neutral-50 dark:text-neutral-200 dark:hover:bg-white/10"
+                    >
+                      Mis pedidos
+                    </Link>
+                    <Link
+                      to="/account/profile"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="block px-3.5 py-2 text-neutral-700 hover:bg-neutral-50 dark:text-neutral-200 dark:hover:bg-white/10"
+                    >
+                      Mi perfil
+                    </Link>
+                    <Link
+                      to="/account/addresses"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="block px-3.5 py-2 text-neutral-700 hover:bg-neutral-50 dark:text-neutral-200 dark:hover:bg-white/10"
+                    >
+                      Mis direcciones
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        logout();
+                      }}
+                      className="block w-full border-t border-neutral-100 px-3.5 py-2 text-left font-semibold text-rose-600 hover:bg-rose-50 dark:border-white/10 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                    >
+                      Cerrar sesión
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                to="/login"
+                aria-label="Iniciar sesión o crear cuenta"
+                className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
+                >
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+                <span className="hidden sm:inline">Cuenta</span>
+              </Link>
+            )}
 
             {/* Contenedor de Carrito + Popover en Hover (desktop); clic/touch navega directo a /cart */}
             <div
@@ -310,9 +418,11 @@ function StorefrontShell() {
 export function StorefrontLayout() {
   return (
     <TenantProvider>
-      <CartProvider>
-        <StorefrontShell />
-      </CartProvider>
+      <CustomerAuthProvider>
+        <CartProvider>
+          <StorefrontShell />
+        </CartProvider>
+      </CustomerAuthProvider>
     </TenantProvider>
   );
 }

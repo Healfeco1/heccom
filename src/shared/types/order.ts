@@ -37,6 +37,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   tenant_id: string;
+  customer_id?: string | null;
   order_number: string;
   status: OrderStatus;
   payment_status: PaymentStatus;
@@ -46,6 +47,7 @@ export interface Order {
   customer_email: string;
   customer_phone: string;
   shipping_address: ShippingAddress | null;
+  billing_address?: ShippingAddress | null;
   currency: string;
   subtotal_cents: number;
   discount_cents: number;
@@ -65,6 +67,9 @@ export interface PlaceOrderPayload {
   fulfillmentMethod: FulfillmentMethod;
   paymentMethod: PaymentMethod;
   shippingAddress?: ShippingAddress | null;
+  billingAddress?: ShippingAddress | null;
+  saveShippingAddress?: boolean;
+  saveBillingAddress?: boolean;
   notes?: string;
 }
 
@@ -80,4 +85,5 @@ export interface PlaceOrderResult {
   whatsappMessage: string;
   bankDetails: TenantBankDetails | null;
   storeAddress: TenantStoreAddress | null;
+  emailHasAccount?: boolean;
 }

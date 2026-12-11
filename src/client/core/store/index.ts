@@ -2,8 +2,11 @@ import { createContext, useContext } from 'react';
 import type {
   CartViewModel,
   MiniCartViewModel,
+  PaymentMethodConfig,
   PromoBanner,
+  ShippingMethodConfig,
   StorefrontFeatures,
+  TenantBranding,
   TenantFooterConfig,
   TenantPaymentMethodsConfig,
   TenantStoreAddress,
@@ -32,12 +35,7 @@ export interface PublicTenant {
   id: string;
   slug: string;
   name: string;
-  branding: {
-    primaryColor?: string;
-    accentColor?: string;
-    tagline?: string | null;
-    logoPath?: string | null;
-  };
+  branding: TenantBranding;
   logoUrl: string | null;
   faviconUrl: string | null;
   promoBanners: PromoBanner[];
@@ -52,6 +50,8 @@ export interface PublicTenant {
   whatsappPhone: string | null;
   pickupEnabled: boolean;
   deliveryEnabled: boolean;
+  shippingMethods?: ShippingMethodConfig[];
+  paymentMethodItems?: PaymentMethodConfig[];
   storeAddress: TenantStoreAddress;
   paymentMethods: TenantPaymentMethodsConfig;
 }

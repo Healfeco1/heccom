@@ -22,7 +22,12 @@ export interface CatalogProduct {
   videoPath: string | null;
   variationAttributes: Record<string, string>;
   isOnline: boolean;
+  onlineFrom?: string | null;
+  onlineTo?: string | null;
   isSearchable: boolean;
+  primaryCategoryId?: string | null;
+  recommendedProductIds?: string[];
+  customAttributes?: Record<string, unknown>;
   createdAt: string;
 }
 
@@ -42,6 +47,7 @@ export interface CatalogMedia {
   type: 'image' | 'video';
   path: string;
   alt: string | null;
+  title?: string | null;
   swatchValue: string | null;
   variationFilter: Record<string, string>;
   sortOrder: number;
@@ -52,6 +58,7 @@ export interface CatalogInventory {
   /** Equivale a la columna generada `inventory_records.ats` (allocation - reserved). */
   atsQuantity: number;
   perpetual: boolean;
+  lowStockThreshold?: number | null;
 }
 
 export interface CatalogPrice {

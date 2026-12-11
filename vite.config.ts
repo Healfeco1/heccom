@@ -8,7 +8,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  base: '/heccom/',
+  base: '/',
   plugins: [
     react(),
     tailwindcss(),
@@ -19,14 +19,14 @@ export default defineConfig({
         name: 'Heccom Storefront',
         short_name: 'Heccom',
         description: 'Plataforma E-Commerce Multi-Tenant PWA',
-        start_url: '/heccom/',
-        scope: '/heccom/',
+        start_url: '/',
+        scope: '/',
         display: 'standalone',
         background_color: '#ffffff',
         theme_color: '#111827',
         icons: [
           {
-            src: 'favicon.svg',
+            src: '/favicon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
             purpose: 'any maskable',

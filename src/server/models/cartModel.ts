@@ -1,4 +1,5 @@
 import { getDisImageUrl } from '../../shared/helpers/disImageHelper.js';
+import { resolveProductImages } from '../../shared/helpers/resolveProductImages.js';
 import type {
   CartItem,
   CartViewModel,
@@ -75,7 +76,21 @@ export async function buildCartViewModel(
     const inventory = inventoryEngine.getVariantInventory(index, product.id);
     const unitPriceCents = pricing.effectiveCents;
     const lineTotalCents = unitPriceCents * storedItem.quantity;
-    const imagePath = product.primaryImagePath ?? master?.primaryImagePath ?? null;
+    const productMedia = (index.mediaByProduct.get(product.id) ?? []).filter(
+      (m) => m.type === 'image'
+    );
+    const masterMedia = master
+      ? (index.mediaByProduct.get(master.id) ?? []).filter((m) => m.type === 'image')
+      : [];
+    const resolvedImages = resolveProductImages(
+      { media: productMedia, variationAttributes: product.variationAttributes },
+      { media: masterMedia }
+    );
+    const imagePath =
+      resolvedImages.images[0]?.path ??
+      product.primaryImagePath ??
+      master?.primaryImagePath ??
+      null;
 
     resolvedItems.push({
       id: storedItem.id,

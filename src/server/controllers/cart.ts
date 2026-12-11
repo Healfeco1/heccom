@@ -5,6 +5,7 @@ import {
   upsertCartItem,
 } from '../db/cartRepository.js';
 import { inventoryEngine } from '../engines/inventoryEngine.js';
+import { pricingEngine } from '../engines/pricingEngine.js';
 import { loadCatalogIndex } from '../engines/productEngine.js';
 import { promoEngine } from '../engines/promoEngine.js';
 import { AppError } from '../middlewares/errorHandler.js';
@@ -118,6 +119,15 @@ export async function addItem(
         400,
         'VARIATION_REQUIRED',
         'Selecciona una variante disponible antes de agregar al carrito'
+      );
+    }
+
+    const resolvedPrice = pricingEngine.resolveVariantPricing(index, productId);
+    if (resolvedPrice.effectiveCents <= 0) {
+      throw new AppError(
+        400,
+        'PRICE_UNAVAILABLE',
+        'Este producto no tiene un precio válido configurado'
       );
     }
 

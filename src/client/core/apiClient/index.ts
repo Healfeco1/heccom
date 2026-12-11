@@ -1,6 +1,7 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 const DEV_TENANT_KEY = 'heccom.devTenant';
 const CART_SESSION_PREFIX = 'heccom_cart_session_';
+const CUSTOMER_TOKEN_PREFIX = 'heccom_customer_token_';
 const DEFAULT_LOCAL_TENANT = 'probiosaludable';
 
 function isLocalHostname(hostname: string): boolean {
@@ -33,6 +34,13 @@ export function resolveDevTenantSlug(): string | null {
   return stored || DEFAULT_LOCAL_TENANT;
 }
 
+export function setDevTenantSlug(slug: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = slug.trim().toLowerCase();
+  if (!clean) return;
+  window.sessionStorage.setItem(DEV_TENANT_KEY, clean);
+}
+
 /**
  * Reutiliza siempre el mismo `x-cart-session` por tenant (`heccom_cart_session_${tenantSlug}`).
  * Solo genera uno nuevo si no existe en localStorage.
@@ -56,6 +64,28 @@ export function getCartSessionToken(explicitTenantSlug?: string): string | null 
     window.localStorage.setItem(key, token);
   }
   return token;
+}
+
+export function getCustomerAuthToken(explicitTenantSlug?: string): string | null {
+  if (typeof window === 'undefined') return null;
+  const tenantScope =
+    explicitTenantSlug?.trim().toLowerCase() ||
+    resolveDevTenantSlug() ||
+    window.location.hostname.toLowerCase() ||
+    'default';
+  return window.localStorage.getItem(`${CUSTOMER_TOKEN_PREFIX}${tenantScope}`);
+}
+
+export function setCustomerAuthToken(token: string | null, explicitTenantSlug?: string): void {
+  if (typeof window === 'undefined') return;
+  const tenantScope =
+    explicitTenantSlug?.trim().toLowerCase() ||
+    resolveDevTenantSlug() ||
+    window.location.hostname.toLowerCase() ||
+    'default';
+  const key = `${CUSTOMER_TOKEN_PREFIX}${tenantScope}`;
+  if (token) window.localStorage.setItem(key, token);
+  else window.localStorage.removeItem(key);
 }
 
 export type QueryParams = URLSearchParams | Record<string, string | number | undefined | null>;
@@ -83,7 +113,7 @@ export async function apiFetch<T>(
   const url = `${API_BASE}${normalizedPath}${toQueryString(params)}`;
   const headers = new Headers(fetchInit.headers);
 
-  if (!headers.has('Content-Type') && fetchInit.body) {
+  if (!headers.has('Content-Type') && fetchInit.body && !(fetchInit.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -95,6 +125,11 @@ export async function apiFetch<T>(
   const cartSession = getCartSessionToken(devTenant ?? undefined);
   if (cartSession && !headers.has('x-cart-session')) {
     headers.set('x-cart-session', cartSession);
+  }
+
+  const customerToken = getCustomerAuthToken(devTenant ?? undefined);
+  if (customerToken && !headers.has('x-customer-token')) {
+    headers.set('x-customer-token', customerToken);
   }
 
   const response = await fetch(url, { ...fetchInit, headers });

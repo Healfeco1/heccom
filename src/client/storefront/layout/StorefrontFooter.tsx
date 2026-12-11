@@ -1,5 +1,8 @@
+import { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { PublicTenant } from '../../core/store';
+
+const FeedbackModal = lazy(() => import('../feedback/FeedbackModal'));
 
 interface StorefrontFooterProps {
   tenant: PublicTenant | null;
@@ -49,6 +52,8 @@ function WhatsAppIcon({ className = 'h-5 w-5' }: { className?: string }) {
 }
 
 export function StorefrontFooter({ tenant }: StorefrontFooterProps) {
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+
   if (!tenant) return null;
 
   const year = new Date().getFullYear();
@@ -71,8 +76,37 @@ export function StorefrontFooter({ tenant }: StorefrontFooterProps) {
           <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
             {/* Columna 1: Marca */}
             <div className="space-y-3">
-              <Link to="/" className="inline-flex items-center">
-                {tenant.logoUrl ? (
+              <Link to="/" className="inline-flex items-center gap-2.5">
+                {tenant.branding.brandMode === 'personal' ? (
+                  <>
+                    {tenant.branding.avatarUrl ? (
+                      <img
+                        src={tenant.branding.avatarUrl}
+                        alt={tenant.branding.displayName || tenant.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-10 w-10 rounded-full object-cover ring-1 ring-neutral-200 dark:ring-white/15"
+                      />
+                    ) : (
+                      <span
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold text-white"
+                        style={{ backgroundColor: primary }}
+                      >
+                        {(tenant.branding.displayName || tenant.name).slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="leading-tight">
+                      <span className="block text-base font-bold text-neutral-900 dark:text-neutral-100">
+                        {tenant.branding.displayName || tenant.name}
+                      </span>
+                      {tenant.branding.tagline && (
+                        <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                          {tenant.branding.tagline}
+                        </span>
+                      )}
+                    </span>
+                  </>
+                ) : tenant.logoUrl ? (
                   <img
                     src={tenant.logoUrl}
                     alt={tenant.name}
@@ -86,13 +120,13 @@ export function StorefrontFooter({ tenant }: StorefrontFooterProps) {
                   </span>
                 )}
               </Link>
-              {tenant.branding.tagline && (
+              {tenant.branding.brandMode !== 'personal' && tenant.branding.tagline && (
                 <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                   {tenant.branding.tagline}
                 </p>
               )}
               <p className="text-xs text-neutral-400 dark:text-neutral-500">
-                © {year} {tenant.name}
+                © {year} {tenant.branding.brandMode === 'personal' ? tenant.branding.displayName || tenant.name : tenant.name}
               </p>
             </div>
 
@@ -120,20 +154,6 @@ export function StorefrontFooter({ tenant }: StorefrontFooterProps) {
                       className="text-xs font-medium text-neutral-700 hover:text-neutral-900 hover:underline dark:text-neutral-300 dark:hover:text-white"
                     >
                       {contactEmail}
-                    </a>
-                  </p>
-                )}
-
-                {whatsappHref && (
-                  <p>
-                    <a
-                      href={whatsappHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-green-700 hover:text-green-800 hover:underline dark:text-green-400 dark:hover:text-green-300"
-                    >
-                      <WhatsAppIcon className="h-4 w-4" />
-                      <span>Escríbenos por WhatsApp</span>
                     </a>
                   </p>
                 )}
@@ -186,12 +206,51 @@ export function StorefrontFooter({ tenant }: StorefrontFooterProps) {
                   Próximamente en redes sociales.
                 </p>
               )}
+
+              <div className="mt-4 space-y-2.5">
+                {whatsappHref && (
+                  <p>
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-green-700 hover:text-green-800 hover:underline dark:text-green-400 dark:hover:text-green-300"
+                    >
+                      <WhatsAppIcon className="h-4 w-4" />
+                      <span>Escríbenos por WhatsApp</span>
+                    </a>
+                  </p>
+                )}
+
+                <p>
+                  <button
+                    type="button"
+                    onClick={() => setFeedbackOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-700 transition hover:text-neutral-950 hover:underline dark:text-neutral-300 dark:hover:text-white"
+                  >
+                    <span>Danos tu opinión o reporta un error</span>
+                  </button>
+                </p>
+              </div>
             </div>
           </div>
 
           {/* Barra inferior */}
           <div className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-neutral-200 pt-5 text-xs text-neutral-400 dark:border-neutral-800 dark:text-neutral-500 sm:flex-row">
-            <p>© {year} {tenant.name}. Todos los derechos reservados.</p>
+            <div className="text-center sm:text-left">
+              <p>
+                © {year}{' '}
+                {tenant.branding.brandMode === 'personal'
+                  ? tenant.branding.displayName || tenant.name
+                  : tenant.name}
+                . Todos los derechos reservados.
+              </p>
+              {tenant.branding.distributorDisclaimer && (
+                <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  {tenant.branding.distributorDisclaimer}
+                </p>
+              )}
+            </div>
             <p>Powered by Heccom</p>
           </div>
         </div>
@@ -209,6 +268,17 @@ export function StorefrontFooter({ tenant }: StorefrontFooterProps) {
         >
           <WhatsAppIcon className="h-6 w-6" />
         </a>
+      )}
+
+      {/* Modal lazy de Feedback y Reporte de Errores */}
+      {feedbackOpen && (
+        <Suspense fallback={null}>
+          <FeedbackModal
+            open={feedbackOpen}
+            onClose={() => setFeedbackOpen(false)}
+            brandPrimary={primary}
+          />
+        </Suspense>
       )}
     </>
   );

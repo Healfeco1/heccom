@@ -6,6 +6,10 @@ const PlpPage = lazy(() => import('./plp/PlpPage'));
 const PdpPage = lazy(() => import('./pdp/PdpPage'));
 const CartPage = lazy(() => import('./cart/CartPage'));
 const CheckoutPage = lazy(() => import('./checkout/CheckoutPage'));
+const LoginPage = lazy(() => import('./account/LoginPage'));
+const ForgotPasswordPage = lazy(() => import('./account/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./account/ResetPasswordPage'));
+const AccountPage = lazy(() => import('./account/AccountPage'));
 
 export function StorefrontApp() {
   return (
@@ -23,6 +27,13 @@ export function StorefrontApp() {
           <Route path="p/:slug" element={<PdpPage />} />
           <Route path="cart" element={<CartPage />} />
           <Route path="checkout" element={<CheckoutPage />} />
+          <Route path="login" element={<LoginPage />} />
+          <Route path="forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="reset-password" element={<ResetPasswordPage />} />
+          <Route path="account" element={<AccountPage />} />
+          <Route path="account/orders" element={<AccountPage />} />
+          <Route path="account/profile" element={<AccountPage />} />
+          <Route path="account/addresses" element={<AccountPage />} />
         </Route>
       </Routes>
     </Suspense>

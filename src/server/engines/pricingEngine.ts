@@ -22,9 +22,19 @@ function effectiveOf(list: number | null, sale: number | null): number {
  */
 export class PricingEngine {
   public resolveVariantPricing(index: CatalogIndex, productId: string): ResolvedPricing {
-    const price = index.snapshot.prices[productId];
-    const list = price?.listCents ?? null;
-    const sale = price?.saleCents ?? null;
+    const product = index.byId.get(productId);
+    const ownPrice = index.snapshot.prices[productId];
+    const masterPrice =
+      product?.type === 'variation' && product.masterId
+        ? index.snapshot.prices[product.masterId]
+        : undefined;
+
+    const list = ownPrice?.listCents ?? masterPrice?.listCents ?? null;
+    const sale =
+      ownPrice?.listCents !== null && ownPrice?.listCents !== undefined
+        ? ownPrice.saleCents ?? null
+        : ownPrice?.saleCents ?? masterPrice?.saleCents ?? null;
+
     return {
       listCents: list,
       saleCents: sale,

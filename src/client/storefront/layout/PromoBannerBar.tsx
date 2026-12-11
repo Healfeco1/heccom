@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
-import { Link } from 'react-router-dom';
 import type { PromoBanner } from '@shared/types/index';
 
 interface PromoBannerBarProps {
@@ -47,29 +46,30 @@ function ChevronRightIcon() {
 }
 
 export function PromoBannerBar({ banners, backgroundColor }: PromoBannerBarProps) {
+  const activeBanners = banners.filter((b) => b.active !== false && Boolean(b.text?.trim()));
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
     setIndex(0);
-  }, [banners.length]);
+  }, [activeBanners.length]);
 
   useEffect(() => {
-    if (banners.length <= 1 || paused) return;
+    if (activeBanners.length <= 1 || paused) return;
     const id = window.setInterval(() => {
-      setIndex((prev) => (prev + 1) % banners.length);
+      setIndex((prev) => (prev + 1) % activeBanners.length);
     }, ROTATION_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [banners.length, paused]);
+  }, [activeBanners.length, paused]);
 
-  if (banners.length === 0) return null;
+  if (activeBanners.length === 0) return null;
 
-  const hasMultiple = banners.length > 1;
-  const safeIndex = index % banners.length;
+  const hasMultiple = activeBanners.length > 1;
+  const safeIndex = index % activeBanners.length;
 
-  const prev = () => setIndex((i) => (i - 1 + banners.length) % banners.length);
-  const next = () => setIndex((i) => (i + 1) % banners.length);
+  const prev = () => setIndex((i) => (i - 1 + activeBanners.length) % activeBanners.length);
+  const next = () => setIndex((i) => (i + 1) % activeBanners.length);
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
     if (!hasMultiple) return;
@@ -122,25 +122,15 @@ export function PromoBannerBar({ banners, backgroundColor }: PromoBannerBarProps
             className="flex transition-transform duration-500 ease-in-out"
             style={{ transform: `translateX(-${safeIndex * 100}%)` }}
           >
-            {banners.map((banner, i) => (
+            {activeBanners.map((banner, i) => (
               <div
-                key={`${i}-${banner.text}`}
+                key={banner.id ?? `${i}-${banner.text}`}
                 className="w-full shrink-0 px-2 text-center"
                 aria-hidden={i !== safeIndex}
               >
-                {banner.link ? (
-                  <Link
-                    to={banner.link}
-                    tabIndex={i === safeIndex ? 0 : -1}
-                    className="inline-block max-w-full truncate align-middle hover:underline"
-                  >
-                    {banner.text}
-                  </Link>
-                ) : (
-                  <span className="inline-block max-w-full truncate align-middle">
-                    {banner.text}
-                  </span>
-                )}
+                <span className="inline-block max-w-full truncate align-middle no-underline">
+                  {banner.text}
+                </span>
               </div>
             ))}
           </div>

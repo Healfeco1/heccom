@@ -20,9 +20,29 @@ export interface CatalogIndex {
 
 const cache = new WeakMap<CatalogSnapshot, CatalogIndex>();
 
+/** Evalúa si un producto está efectivamente online considerando `onlineFrom` y `onlineTo`. */
+export function isProductEffectivelyOnline(
+  product: Pick<CatalogProduct, 'isOnline' | 'onlineFrom' | 'onlineTo'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (!product.isOnline) return false;
+  if (product.onlineFrom) {
+    const fromMs = Date.parse(product.onlineFrom);
+    if (Number.isFinite(fromMs) && nowMs < fromMs) return false;
+  }
+  if (product.onlineTo) {
+    const toMs = Date.parse(product.onlineTo);
+    if (Number.isFinite(toMs) && nowMs > toMs) return false;
+  }
+  return true;
+}
+
 /** Variantes en línea de un producto master (orden de creación). */
 export function getOnlineVariants(index: CatalogIndex, master: CatalogProduct): CatalogProduct[] {
-  return (index.variationsByMaster.get(master.id) ?? []).filter((v) => v.isOnline);
+  const now = Date.now();
+  return (index.variationsByMaster.get(master.id) ?? []).filter((v) =>
+    isProductEffectivelyOnline(v, now)
+  );
 }
 
 export function getCatalogIndex(snapshot: CatalogSnapshot): CatalogIndex {

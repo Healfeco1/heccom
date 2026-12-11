@@ -131,8 +131,8 @@ export function getDisImageUrl(
     return buildMockImage(trimmed.slice('mock:'.length));
   }
 
-  // Activos locales estáticos servidos desde public/ (ej. /demo/fitnessqueenmx/...)
-  if (trimmed.startsWith('/demo/')) {
+  // Activos locales estáticos servidos desde public/ (ej. /demo/... o /uploads/...)
+  if (trimmed.startsWith('/demo/') || trimmed.startsWith('/uploads/')) {
     const baseUrl = readEnvValue('BASE_URL', 'BASE_URL') || '/';
     return `${normalizeBaseUrl(baseUrl)}/${normalizePath(trimmed)}`;
   }

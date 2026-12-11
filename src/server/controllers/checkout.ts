@@ -15,6 +15,11 @@ import {
   getActiveCart,
   persistOrder,
 } from '../db/cartRepository.js';
+import {
+  findCustomerByEmail,
+  resolveCustomerByToken,
+  upsertCustomerAddress,
+} from '../db/customerStore.js';
 import { inventoryEngine } from '../engines/inventoryEngine.js';
 import { notificationEngine } from '../engines/notificationEngine.js';
 import { loadCatalogIndex } from '../engines/productEngine.js';
@@ -23,6 +28,7 @@ import { AppError } from '../middlewares/errorHandler.js';
 import { buildCartViewModel } from '../models/cartModel.js';
 import { formatCurrency } from '../models/productTileModel.js';
 import { resolveCartSessionToken } from './cart.js';
+import { extractCustomerToken } from './storefrontAuth.js';
 
 const ALLOWED_FULFILLMENT: FulfillmentMethod[] = ['pickup', 'delivery'];
 const ALLOWED_PAYMENT: PaymentMethod[] = [
@@ -75,6 +81,25 @@ function validatePayload(body: unknown): PlaceOrderPayload {
     shippingAddress = { street, neighborhood, city, state, postalCode, reference };
   }
 
+  let billingAddress: ShippingAddress | null = null;
+  if (data.billingAddress && typeof data.billingAddress === 'object') {
+    const rawBill = data.billingAddress as Record<string, unknown>;
+    const street = typeof rawBill.street === 'string' ? rawBill.street.trim() : '';
+    const city = typeof rawBill.city === 'string' ? rawBill.city.trim() : '';
+    const state = typeof rawBill.state === 'string' ? rawBill.state.trim() : '';
+    const postalCode = typeof rawBill.postalCode === 'string' ? rawBill.postalCode.trim() : '';
+    if (street && city && state && postalCode) {
+      billingAddress = {
+        street,
+        neighborhood: typeof rawBill.neighborhood === 'string' ? rawBill.neighborhood.trim() : undefined,
+        city,
+        state,
+        postalCode,
+        reference: typeof rawBill.reference === 'string' ? rawBill.reference.trim() : undefined,
+      };
+    }
+  }
+
   return {
     customerName,
     customerPhone,
@@ -82,6 +107,9 @@ function validatePayload(body: unknown): PlaceOrderPayload {
     fulfillmentMethod,
     paymentMethod,
     shippingAddress,
+    billingAddress,
+    saveShippingAddress: Boolean(data.saveShippingAddress),
+    saveBillingAddress: Boolean(data.saveBillingAddress),
     notes,
   };
 }
@@ -153,9 +181,12 @@ export async function placeOrder(
       variation_attributes: item.variationAttributes,
     }));
 
+    const authCustomer = resolveCustomerByToken(tenant.slug, extractCustomerToken(req));
+
     const orderDraft: Order = {
       id: orderId,
       tenant_id: tenantId,
+      customer_id: authCustomer?.id ?? null,
       order_number: orderNumber,
       status: 'pending_payment',
       payment_status: 'pending',
@@ -165,6 +196,7 @@ export async function placeOrder(
       customer_email: payload.customerEmail ?? '',
       customer_phone: payload.customerPhone,
       shipping_address: payload.shippingAddress ?? null,
+      billing_address: payload.billingAddress ?? payload.shippingAddress ?? null,
       currency: settings.currency,
       subtotal_cents: cartView.totals.subtotalCents,
       discount_cents: cartView.totals.discountCents,
@@ -184,6 +216,40 @@ export async function placeOrder(
     } catch (error) {
       await inventoryEngine.releaseStockBatch(tenantId, stockLines).catch(() => undefined);
       throw error;
+    }
+
+    // Si está logueado y marcó guardar direcciones nuevas en su cuenta
+    if (authCustomer) {
+      if (payload.saveShippingAddress && payload.shippingAddress) {
+        upsertCustomerAddress(tenant.slug, authCustomer.id, {
+          label: 'Envío checkout',
+          recipientName: payload.customerName,
+          phone: payload.customerPhone,
+          street: payload.shippingAddress.street,
+          neighborhood: payload.shippingAddress.neighborhood,
+          city: payload.shippingAddress.city,
+          state: payload.shippingAddress.state,
+          postalCode: payload.shippingAddress.postalCode,
+          references: payload.shippingAddress.reference,
+          country: 'México',
+          isDefaultShipping: authCustomer.addresses.length === 0,
+        });
+      }
+      if (payload.saveBillingAddress && payload.billingAddress) {
+        upsertCustomerAddress(tenant.slug, authCustomer.id, {
+          label: 'Facturación checkout',
+          recipientName: payload.customerName,
+          phone: payload.customerPhone,
+          street: payload.billingAddress.street,
+          neighborhood: payload.billingAddress.neighborhood,
+          city: payload.billingAddress.city,
+          state: payload.billingAddress.state,
+          postalCode: payload.billingAddress.postalCode,
+          references: payload.billingAddress.reference,
+          country: 'México',
+          isDefaultBilling: true,
+        });
+      }
     }
 
     // 3. Registrar uso de cupones y limpiar carrito
@@ -224,6 +290,11 @@ export async function placeOrder(
         savedOrder.payment_method === 'bank_transfer' ? settings.bank_details : null,
       storeAddress:
         savedOrder.fulfillment_method === 'pickup' ? settings.store_address : null,
+      emailHasAccount: Boolean(
+        authCustomer ||
+          (savedOrder.customer_email &&
+            findCustomerByEmail(tenant.slug, savedOrder.customer_email))
+      ),
     };
 
     res.status(201).json(result);

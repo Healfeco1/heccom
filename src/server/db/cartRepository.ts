@@ -297,6 +297,69 @@ export function getMockOrdersForTenant(tenantId: string): Order[] {
   return mockOrders.get(tenantId) ?? [];
 }
 
+/**
+ * Vincula órdenes previas hechas como guest (mismo correo y tenant) al customerId recién registrado.
+ */
+export function linkGuestOrdersToCustomer(
+  tenantId: string,
+  email: string,
+  customerId: string
+): number {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return 0;
+  const list = mockOrders.get(tenantId) ?? [];
+  let linked = 0;
+  for (const order of list) {
+    if (!order.customer_id && order.customer_email?.trim().toLowerCase() === normalized) {
+      order.customer_id = customerId;
+      linked += 1;
+    }
+  }
+  return linked;
+}
+
+export function listOrdersByCustomer(
+  tenantId: string,
+  customerId: string,
+  email?: string
+): Order[] {
+  const normalized = email?.trim().toLowerCase() ?? '';
+  const list = mockOrders.get(tenantId) ?? [];
+  return list
+    .filter(
+      (o) =>
+        o.customer_id === customerId ||
+        (Boolean(normalized) && o.customer_email?.trim().toLowerCase() === normalized)
+    )
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+export function countOrdersByCustomer(
+  tenantId: string,
+  customerId: string,
+  email?: string
+): number {
+  return listOrdersByCustomer(tenantId, customerId, email).length;
+}
+
+export function findOrderForTracking(
+  tenantId: string,
+  orderNumber: string,
+  email: string
+): Order | null {
+  const cleanNum = orderNumber.trim().toUpperCase();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanNum || !cleanEmail) return null;
+  const list = mockOrders.get(tenantId) ?? [];
+  return (
+    list.find(
+      (o) =>
+        o.order_number.trim().toUpperCase() === cleanNum &&
+        o.customer_email?.trim().toLowerCase() === cleanEmail
+    ) ?? null
+  );
+}
+
 export function generateOrderNumber(): string {
   const year = new Date().getFullYear();
   const suffix = Math.floor(1000 + Math.random() * 9000);
