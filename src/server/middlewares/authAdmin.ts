@@ -1,5 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { UserRole } from '../../shared/types/customer.js';
+import type {
+  AdminModuleKey,
+  RolePermissionsMap,
+  UserRole,
+} from '../../shared/types/customer.js';
 import { resolveSessionDb, revokeSessionDb } from '../db/customerRepository.js';
 import {
   BM_COOKIE_NAME,
@@ -9,15 +13,23 @@ import {
   formatLockoutMessage,
   revokeSessionToken,
 } from '../security/authSecurity.js';
+import {
+  getAdminRoleDefinition,
+  hasModulePermission,
+  isAdminRole,
+  type AdminRoleId,
+} from '../services/rbac.js';
 import { AppError } from './errorHandler.js';
 
-export type AdminAllowedRole = 'store_admin' | 'super_admin';
+export type AdminAllowedRole = AdminRoleId;
 
 export interface AdminUserContext {
   userId: string;
   email: string;
   name: string;
-  role: AdminAllowedRole;
+  role: AdminRoleId;
+  roleScope: 'global' | 'tenant';
+  permissions: RolePermissionsMap;
   tenantId: string;
   tenantSlug: string;
 }
@@ -32,9 +44,11 @@ declare global {
 
 /**
  * Middleware de autenticación y aislamiento multi-tenant para Business Manager (`/api/admin/*`).
- * Valida la sesión BM en `public.customer_sessions` (Supabase) sin estado en memoria.
+ * Valida la sesión BM en `public.customer_sessions` (Supabase) sin estado en memoria y carga permisos RBAC.
  */
-export function authAdmin(allowedRoles: AdminAllowedRole[] = ['store_admin', 'super_admin']) {
+export function authAdmin(
+  allowedRoles: AdminRoleId[] = ['super_admin', 'store_admin', 'merchandiser', 'support']
+) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.tenantId || !req.tenant) {
@@ -81,7 +95,7 @@ export function authAdmin(allowedRoles: AdminAllowedRole[] = ['store_admin', 'su
 
       const userRecord = resolved.customer;
       const currentRole: UserRole = userRecord.role;
-      if (currentRole !== 'store_admin' && currentRole !== 'super_admin') {
+      if (!isAdminRole(currentRole)) {
         await revokeSessionDb(token);
         revokeSessionToken(token);
         clearSessionCookie(res, BM_COOKIE_NAME, 'Strict');
@@ -100,11 +114,15 @@ export function authAdmin(allowedRoles: AdminAllowedRole[] = ['store_admin', 'su
         );
       }
 
+      const roleDef = await getAdminRoleDefinition(currentRole);
+
       req.adminUser = {
         userId: userRecord.id,
         email: userRecord.email,
         name: userRecord.name,
         role: currentRole,
+        roleScope: roleDef.scope,
+        permissions: roleDef.permissions,
         tenantId: resolved.sessionTenantId,
         tenantSlug: resolved.sessionTenantSlug,
       };
@@ -113,5 +131,31 @@ export function authAdmin(allowedRoles: AdminAllowedRole[] = ['store_admin', 'su
     } catch (error) {
       next(error);
     }
+  };
+}
+
+/**
+ * Middleware granular por módulo y acción (`read` | `write`) para rutas `/api/admin/*`.
+ */
+export function requireAdminPermission(module: AdminModuleKey, action: 'read' | 'write' = 'read') {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const admin = req.adminUser;
+    if (!admin) {
+      next(new AppError(401, 'ADMIN_UNAUTHORIZED', 'Sesión administrativa requerida.'));
+      return;
+    }
+
+    if (!hasModulePermission(admin.role, admin.permissions, module, action)) {
+      next(
+        new AppError(
+          403,
+          'PERMISSION_DENIED',
+          `Tu rol (${admin.role}) no tiene permiso de ${action === 'write' ? 'escritura' : 'lectura'} para el módulo ${module}.`
+        )
+      );
+      return;
+    }
+
+    next();
   };
 }

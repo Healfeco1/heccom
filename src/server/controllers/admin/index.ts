@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authAdmin } from '../../middlewares/authAdmin.js';
+import { authAdmin, requireAdminPermission } from '../../middlewares/authAdmin.js';
 import { authRateLimiter } from '../../middlewares/rateLimit.js';
 import { getAdminMe, loginAdmin, logoutAdmin } from './auth.js';
 import {
@@ -55,6 +55,13 @@ import {
 } from './ordering.js';
 import { listOrders } from './orders.js';
 import {
+  createOrPromoteOrganizationUser,
+  listOrganizationRoles,
+  listOrganizationUsers,
+  patchOrganizationUser,
+  updateOrganizationRole,
+} from './organization.js';
+import {
   copyProduct,
   createProduct,
   deleteProduct,
@@ -87,86 +94,97 @@ adminRouter.post('/login', authRateLimiter, loginAdmin);
 adminRouter.post('/auth/logout', logoutAdmin);
 
 // A partir de aquí, TODAS las rutas de BM requieren sesión BM activa + aislamiento por tienda
-adminRouter.use(authAdmin(['store_admin', 'super_admin']));
+adminRouter.use(authAdmin(['super_admin', 'store_admin', 'merchandiser', 'support']));
 
 adminRouter.get('/auth/me', getAdminMe);
 
-adminRouter.get('/products', listProducts);
-adminRouter.get('/products/:id', getProduct);
-adminRouter.post('/products', createProduct);
-adminRouter.post('/products/:id/copy', copyProduct);
-adminRouter.put('/products/:id', updateProduct);
-adminRouter.patch('/products/:id', patchProduct);
-adminRouter.delete('/products/:id', deleteProduct);
-adminRouter.get('/inventory', listInventory);
-adminRouter.get('/marketing', listMarketing);
-adminRouter.get('/orders', listOrders);
-adminRouter.get('/settings', getSettings);
-adminRouter.patch('/settings', updateSettings);
-adminRouter.get('/tenant/settings', getSettings);
-adminRouter.put('/tenant/settings', updateSettings);
-adminRouter.get('/system-objects', getSystemObjects);
-adminRouter.get('/system-objects/:objectType', getSystemObject);
-adminRouter.post('/system-objects/:objectType/attributes', createSystemObjectAttribute);
-adminRouter.put('/system-objects/:objectType/attributes/:attrId', putSystemObjectAttribute);
-adminRouter.delete('/system-objects/:objectType/attributes/:attrId', removeSystemObjectAttribute);
-adminRouter.post('/system-objects/:objectType/groups', upsertGroup);
-adminRouter.put('/system-objects/:objectType/groups/reorder', reorderGroups);
-adminRouter.put('/system-objects/:objectType/groups/:groupId', upsertGroup);
-adminRouter.delete('/system-objects/:objectType/groups/:groupId', removeGroup);
+// Catálogo e Inventario (catalog)
+adminRouter.get('/products', requireAdminPermission('catalog', 'read'), listProducts);
+adminRouter.get('/products/:id', requireAdminPermission('catalog', 'read'), getProduct);
+adminRouter.post('/products', requireAdminPermission('catalog', 'write'), createProduct);
+adminRouter.post('/products/:id/copy', requireAdminPermission('catalog', 'write'), copyProduct);
+adminRouter.put('/products/:id', requireAdminPermission('catalog', 'write'), updateProduct);
+adminRouter.patch('/products/:id', requireAdminPermission('catalog', 'write'), patchProduct);
+adminRouter.delete('/products/:id', requireAdminPermission('catalog', 'write'), deleteProduct);
+adminRouter.get('/inventory', requireAdminPermission('catalog', 'read'), listInventory);
 
-// Ordering: Shipping Methods & Payment Methods
-adminRouter.get('/ordering/shipping-methods', getShippingMethods);
-adminRouter.post('/ordering/shipping-methods', upsertShippingMethod);
-adminRouter.put('/ordering/shipping-methods/:id', upsertShippingMethod);
-adminRouter.delete('/ordering/shipping-methods/:id', removeShippingMethod);
+// Marketing (cms)
+adminRouter.get('/marketing', requireAdminPermission('cms', 'read'), listMarketing);
 
-adminRouter.get('/ordering/payment-methods', getPaymentMethods);
-adminRouter.post('/ordering/payment-methods', upsertPaymentMethod);
-adminRouter.put('/ordering/payment-methods/:id', upsertPaymentMethod);
-adminRouter.delete('/ordering/payment-methods/:id', removePaymentMethod);
+// Pedidos y métodos de envío/pago (orders)
+adminRouter.get('/orders', requireAdminPermission('orders', 'read'), listOrders);
+adminRouter.get('/ordering/shipping-methods', requireAdminPermission('orders', 'read'), getShippingMethods);
+adminRouter.post('/ordering/shipping-methods', requireAdminPermission('orders', 'write'), upsertShippingMethod);
+adminRouter.put('/ordering/shipping-methods/:id', requireAdminPermission('orders', 'write'), upsertShippingMethod);
+adminRouter.delete('/ordering/shipping-methods/:id', requireAdminPermission('orders', 'write'), removeShippingMethod);
+adminRouter.get('/ordering/payment-methods', requireAdminPermission('orders', 'read'), getPaymentMethods);
+adminRouter.post('/ordering/payment-methods', requireAdminPermission('orders', 'write'), upsertPaymentMethod);
+adminRouter.put('/ordering/payment-methods/:id', requireAdminPermission('orders', 'write'), upsertPaymentMethod);
+adminRouter.delete('/ordering/payment-methods/:id', requireAdminPermission('orders', 'write'), removePaymentMethod);
 
-// Content: Media Library y Content Assets por tenant
-adminRouter.get('/media', listMedia);
-adminRouter.post('/media/folders', createMediaFolder);
-adminRouter.post('/media/upload', uploadMediaFiles);
-adminRouter.delete('/media', deleteMediaItem);
+// Configuración de tienda y System Objects (settings)
+adminRouter.get('/settings', requireAdminPermission('settings', 'read'), getSettings);
+adminRouter.patch('/settings', requireAdminPermission('settings', 'write'), updateSettings);
+adminRouter.get('/tenant/settings', requireAdminPermission('settings', 'read'), getSettings);
+adminRouter.put('/tenant/settings', requireAdminPermission('settings', 'write'), updateSettings);
+adminRouter.get('/system-objects', requireAdminPermission('settings', 'read'), getSystemObjects);
+adminRouter.get('/system-objects/:objectType', requireAdminPermission('settings', 'read'), getSystemObject);
+adminRouter.post('/system-objects/:objectType/attributes', requireAdminPermission('settings', 'write'), createSystemObjectAttribute);
+adminRouter.put('/system-objects/:objectType/attributes/:attrId', requireAdminPermission('settings', 'write'), putSystemObjectAttribute);
+adminRouter.delete('/system-objects/:objectType/attributes/:attrId', requireAdminPermission('settings', 'write'), removeSystemObjectAttribute);
+adminRouter.post('/system-objects/:objectType/groups', requireAdminPermission('settings', 'write'), upsertGroup);
+adminRouter.put('/system-objects/:objectType/groups/reorder', requireAdminPermission('settings', 'write'), reorderGroups);
+adminRouter.put('/system-objects/:objectType/groups/:groupId', requireAdminPermission('settings', 'write'), upsertGroup);
+adminRouter.delete('/system-objects/:objectType/groups/:groupId', requireAdminPermission('settings', 'write'), removeGroup);
 
-adminRouter.get('/content-assets', getAdminContentAssets);
-adminRouter.get('/content-assets/:id', getAdminContentAsset);
-adminRouter.post('/content-assets', createAdminContentAsset);
-adminRouter.post('/content-assets/:id/copy', copyAdminContentAsset);
-adminRouter.put('/content-assets/:id', updateAdminContentAsset);
-adminRouter.delete('/content-assets/:id', removeAdminContentAsset);
+// Contenido: Media Library y Content Assets (cms)
+adminRouter.get('/media', requireAdminPermission('cms', 'read'), listMedia);
+adminRouter.post('/media/folders', requireAdminPermission('cms', 'write'), createMediaFolder);
+adminRouter.post('/media/upload', requireAdminPermission('cms', 'write'), uploadMediaFiles);
+adminRouter.delete('/media', requireAdminPermission('cms', 'write'), deleteMediaItem);
 
-// Feedback y Tickets QA
-adminRouter.get('/feedback', getAdminFeedback);
-adminRouter.post('/feedback', createAdminFeedback);
-adminRouter.patch('/feedback/:id', patchAdminFeedback);
-adminRouter.post('/feedback/:id/comments', postAdminFeedbackComment);
-adminRouter.delete('/feedback/:id', removeAdminFeedback);
+adminRouter.get('/content-assets', requireAdminPermission('cms', 'read'), getAdminContentAssets);
+adminRouter.get('/content-assets/:id', requireAdminPermission('cms', 'read'), getAdminContentAsset);
+adminRouter.post('/content-assets', requireAdminPermission('cms', 'write'), createAdminContentAsset);
+adminRouter.post('/content-assets/:id/copy', requireAdminPermission('cms', 'write'), copyAdminContentAsset);
+adminRouter.put('/content-assets/:id', requireAdminPermission('cms', 'write'), updateAdminContentAsset);
+adminRouter.delete('/content-assets/:id', requireAdminPermission('cms', 'write'), removeAdminContentAsset);
 
-// Clientes y Grupos de clientes
-adminRouter.get('/customers', listAdminCustomers);
-adminRouter.get('/customers/next-number', getNextAdminCustomerNo);
-adminRouter.post('/customers', createAdminCustomer);
-adminRouter.get('/customers/:id', getAdminCustomer);
-adminRouter.patch('/customers/:id', patchAdminCustomer);
-adminRouter.delete('/customers/:id', deleteAdminCustomer);
-adminRouter.post('/customers/:id/addresses', saveAdminCustomerAddress);
-adminRouter.patch('/customers/:id/addresses/:addressId', saveAdminCustomerAddress);
-adminRouter.delete('/customers/:id/addresses/:addressId', deleteAdminCustomerAddress);
-adminRouter.get('/customer-groups', listAdminCustomerGroups);
-adminRouter.post('/customer-groups', saveAdminCustomerGroup);
-adminRouter.delete('/customer-groups/:groupId', removeAdminCustomerGroup);
+// Feedback y Tickets QA (orders / soporte)
+adminRouter.get('/feedback', requireAdminPermission('orders', 'read'), getAdminFeedback);
+adminRouter.post('/feedback', requireAdminPermission('orders', 'write'), createAdminFeedback);
+adminRouter.patch('/feedback/:id', requireAdminPermission('orders', 'write'), patchAdminFeedback);
+adminRouter.post('/feedback/:id/comments', requireAdminPermission('orders', 'write'), postAdminFeedbackComment);
+adminRouter.delete('/feedback/:id', requireAdminPermission('orders', 'write'), removeAdminFeedback);
 
-// Motor unificado de Import & Export
-adminRouter.get('/import-export/jobs', getImportExportJobs);
-adminRouter.get('/import-export/:entity/export', exportEntityData);
-adminRouter.get('/import-export/:entity/template', downloadEntityTemplate);
-adminRouter.post('/import-export/:entity/validate', validateEntityImport);
-adminRouter.post('/import-export/:entity/execute', executeEntityImport);
+// Clientes y Grupos de clientes (customers)
+adminRouter.get('/customers', requireAdminPermission('customers', 'read'), listAdminCustomers);
+adminRouter.get('/customers/next-number', requireAdminPermission('customers', 'read'), getNextAdminCustomerNo);
+adminRouter.post('/customers', requireAdminPermission('customers', 'write'), createAdminCustomer);
+adminRouter.get('/customers/:id', requireAdminPermission('customers', 'read'), getAdminCustomer);
+adminRouter.patch('/customers/:id', requireAdminPermission('customers', 'write'), patchAdminCustomer);
+adminRouter.delete('/customers/:id', requireAdminPermission('customers', 'write'), deleteAdminCustomer);
+adminRouter.post('/customers/:id/addresses', requireAdminPermission('customers', 'write'), saveAdminCustomerAddress);
+adminRouter.patch('/customers/:id/addresses/:addressId', requireAdminPermission('customers', 'write'), saveAdminCustomerAddress);
+adminRouter.delete('/customers/:id/addresses/:addressId', requireAdminPermission('customers', 'write'), deleteAdminCustomerAddress);
+adminRouter.get('/customer-groups', requireAdminPermission('customers', 'read'), listAdminCustomerGroups);
+adminRouter.post('/customer-groups', requireAdminPermission('customers', 'write'), saveAdminCustomerGroup);
+adminRouter.delete('/customer-groups/:groupId', requireAdminPermission('customers', 'write'), removeAdminCustomerGroup);
 
-// Data Replication (Dev <-> Prod — bloqueado en producción)
-adminRouter.get('/replication/status', getAdminReplicationStatus);
-adminRouter.post('/replication/run', postAdminReplicationRun);
+// Motor unificado de Import & Export (catalog)
+adminRouter.get('/import-export/jobs', requireAdminPermission('catalog', 'read'), getImportExportJobs);
+adminRouter.get('/import-export/:entity/export', requireAdminPermission('catalog', 'read'), exportEntityData);
+adminRouter.get('/import-export/:entity/template', requireAdminPermission('catalog', 'read'), downloadEntityTemplate);
+adminRouter.post('/import-export/:entity/validate', requireAdminPermission('catalog', 'write'), validateEntityImport);
+adminRouter.post('/import-export/:entity/execute', requireAdminPermission('catalog', 'write'), executeEntityImport);
+
+// Data Replication (replication — bloqueado en producción)
+adminRouter.get('/replication/status', requireAdminPermission('replication', 'read'), getAdminReplicationStatus);
+adminRouter.post('/replication/run', requireAdminPermission('replication', 'write'), postAdminReplicationRun);
+
+// Organización: Usuarios y Roles & Permisos (users_roles)
+adminRouter.get('/organization/users', requireAdminPermission('users_roles', 'read'), listOrganizationUsers);
+adminRouter.post('/organization/users', requireAdminPermission('users_roles', 'write'), createOrPromoteOrganizationUser);
+adminRouter.patch('/organization/users/:id', requireAdminPermission('users_roles', 'write'), patchOrganizationUser);
+adminRouter.get('/organization/roles', requireAdminPermission('users_roles', 'read'), listOrganizationRoles);
+adminRouter.put('/organization/roles/:roleId', requireAdminPermission('users_roles', 'write'), updateOrganizationRole);

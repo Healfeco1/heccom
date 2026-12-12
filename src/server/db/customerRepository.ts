@@ -63,7 +63,13 @@ export function hashSessionToken(rawToken: string): string {
 }
 
 function normalizeUserRole(raw: unknown): UserRole {
-  if (raw === 'store_admin' || raw === 'super_admin' || raw === 'customer') {
+  if (
+    raw === 'store_admin' ||
+    raw === 'super_admin' ||
+    raw === 'merchandiser' ||
+    raw === 'support' ||
+    raw === 'customer'
+  ) {
     return raw;
   }
   return 'customer';
@@ -801,10 +807,10 @@ export async function resolveSessionDb(
     return { status: 'locked', customer };
   }
 
-  // En BM: store_admin solo puede operar sobre su propia tienda; super_admin puede cambiar de tienda
+  // En BM: solo super_admin puede cambiar de tienda; roles de tienda (store_admin, merchandiser, support) quedan aislados a su tenant
   if (
     expectedScope === 'bm' &&
-    customer.role === 'store_admin' &&
+    customer.role !== 'super_admin' &&
     sessionTenantId !== reqTenantId
   ) {
     return { status: 'tenant_mismatch', customer };

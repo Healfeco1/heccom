@@ -24,6 +24,11 @@ import {
   revokeSessionToken,
   setSessionCookie,
 } from '../../security/authSecurity.js';
+import {
+  getAdminRoleDefinition,
+  isAdminRole,
+  maybeBootstrapSuperAdmin,
+} from '../../services/rbac.js';
 
 /**
  * POST /api/admin/auth/login (y alias /api/admin/login)
@@ -103,14 +108,22 @@ export async function loginAdmin(req: Request, res: Response, next: NextFunction
       throw new AppError(403, 'ACCOUNT_DISABLED', DISABLED_ACCOUNT_MESSAGE);
     }
 
-    // Validar rol administrativo
-    if (user.role !== 'store_admin' && user.role !== 'super_admin') {
+    // Bootstrap seguro del primer super_admin (BOOTSTRAP_SUPER_ADMIN_EMAIL) sin SQL manual
+    const effectiveUser = await maybeBootstrapSuperAdmin({
+      req,
+      tenantId: req.tenantId,
+      tenantSlug: req.tenant.slug,
+      user,
+    });
+
+    // Validar rol administrativo (super_admin, store_admin, merchandiser, support)
+    if (!isAdminRole(effectiveUser.role)) {
       await recordSecurityAudit({
         req,
         tenantId: req.tenantId,
-        userId: user.id,
-        userEmail: user.email,
-        userRole: user.role,
+        userId: effectiveUser.id,
+        userEmail: effectiveUser.email,
+        userRole: effectiveUser.role,
         scope: 'bm',
         action: 'bm.login.forbidden_role',
       });
@@ -121,20 +134,22 @@ export async function loginAdmin(req: Request, res: Response, next: NextFunction
       );
     }
 
-    await resetFailedLoginDb(req.tenantId, req.tenant.slug, user);
-    await updateCustomerDb(req.tenantId, req.tenant.slug, user.id, {
+    const roleDef = await getAdminRoleDefinition(effectiveUser.role);
+
+    await resetFailedLoginDb(req.tenantId, req.tenant.slug, effectiveUser);
+    await updateCustomerDb(req.tenantId, req.tenant.slug, effectiveUser.id, {
       lastLoginAt: new Date().toISOString(),
     });
 
-    const token = await createSessionDb(req.tenantId, req.tenant.slug, user, 'bm');
+    const token = await createSessionDb(req.tenantId, req.tenant.slug, effectiveUser, 'bm');
     setSessionCookie(res, BM_COOKIE_NAME, token, BM_SESSION_IDLE_MS, 'Strict');
 
     await recordSecurityAudit({
       req,
       tenantId: req.tenantId,
-      userId: user.id,
-      userEmail: user.email,
-      userRole: user.role,
+      userId: effectiveUser.id,
+      userEmail: effectiveUser.email,
+      userRole: effectiveUser.role,
       scope: 'bm',
       action: 'bm.login.success',
     });
@@ -142,10 +157,12 @@ export async function loginAdmin(req: Request, res: Response, next: NextFunction
     res.json({
       token,
       user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
+        id: effectiveUser.id,
+        email: effectiveUser.email,
+        name: effectiveUser.name,
+        role: effectiveUser.role,
+        roleScope: roleDef.scope,
+        permissions: roleDef.permissions,
         tenantId: req.tenantId,
         tenantSlug: req.tenant.slug,
       },
@@ -194,6 +211,8 @@ export function getAdminMe(req: Request, res: Response): void {
       email: admin.email,
       name: admin.name,
       role: admin.role,
+      roleScope: admin.roleScope,
+      permissions: admin.permissions,
       tenantId: admin.tenantId,
       tenantSlug: admin.tenantSlug,
     },

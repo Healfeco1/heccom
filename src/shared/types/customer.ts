@@ -26,7 +26,37 @@ export interface CustomerGroup {
   createdAt: string;
 }
 
-export type UserRole = 'customer' | 'store_admin' | 'super_admin';
+export type UserRole =
+  | 'customer'
+  | 'store_admin'
+  | 'super_admin'
+  | 'merchandiser'
+  | 'support';
+
+export type AdminModuleKey =
+  | 'catalog'
+  | 'customers'
+  | 'orders'
+  | 'cms'
+  | 'replication'
+  | 'settings'
+  | 'users_roles';
+
+export interface ModulePermission {
+  read: boolean;
+  write: boolean;
+}
+
+export type RolePermissionsMap = Record<AdminModuleKey, ModulePermission>;
+
+export interface AdminRoleDefinition {
+  id: Exclude<UserRole, 'customer'>;
+  name: string;
+  description: string;
+  scope: 'global' | 'tenant';
+  isSystem: boolean;
+  permissions: RolePermissionsMap;
+}
 
 export interface Customer {
   id: string;
@@ -56,7 +86,9 @@ export interface AdminSessionUser {
   id: string;
   email: string;
   name: string;
-  role: 'store_admin' | 'super_admin';
+  role: Exclude<UserRole, 'customer'>;
+  roleScope: 'global' | 'tenant';
+  permissions: RolePermissionsMap;
   tenantId: string;
   tenantSlug: string;
 }

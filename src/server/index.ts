@@ -22,10 +22,12 @@ import { errorHandler } from './middlewares/errorHandler.js';
 import { authRateLimiter } from './middlewares/rateLimit.js';
 import { securityHeaders } from './middlewares/securityHeaders.js';
 import { tenantResolver } from './middlewares/tenantResolver.js';
+import { runStartupSuperAdminBootstrap } from './services/rbac.js';
 
 export function createApp() {
   logEnvBanner();
   validateServerEnv();
+  void runStartupSuperAdminBootstrap();
   const app = express();
 
   app.disable('x-powered-by');
