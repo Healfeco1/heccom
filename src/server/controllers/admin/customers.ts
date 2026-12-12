@@ -1,32 +1,37 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { UserRole } from '../../../shared/types/customer.js';
 import { countOrdersByCustomer, listOrdersByCustomer } from '../../db/cartRepository.js';
 import {
-  createCustomerRecord,
-  deleteCustomerAddress,
+  createCustomerDb,
+  deleteCustomerAddressDb,
+  deleteCustomerDb,
+  findCustomerByEmailDb,
+  findCustomerByIdDb,
+  generateCustomerNoDb,
+  listCustomersDb,
+  updateCustomerDb,
+  upsertCustomerAddressDb,
+} from '../../db/customerRepository.js';
+import {
   deleteCustomerGroup,
-  deleteCustomerRecord,
-  findCustomerByEmail,
-  findCustomerById,
-  generateCustomerNo,
   getCustomerGroups,
-  getCustomerStore,
   toPublicCustomer,
-  updateCustomerRecord,
-  upsertCustomerAddress,
   upsertCustomerGroup,
 } from '../../db/customerStore.js';
 import { AppError } from '../../middlewares/errorHandler.js';
+import { recordSecurityAudit, validatePasswordPolicy } from '../../security/authSecurity.js';
 
-export function getNextAdminCustomerNo(req: Request, res: Response, next: NextFunction): void {
+export async function getNextAdminCustomerNo(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
-    res.json({ customerNo: generateCustomerNo(req.tenant.slug) });
+    const customerNo = await generateCustomerNoDb(req.tenant.id, req.tenant.slug);
+    res.json({ customerNo });
   } catch (error) {
     next(error);
   }
 }
 
-export function listAdminCustomers(req: Request, res: Response, next: NextFunction): void {
+export async function listAdminCustomers(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
@@ -36,7 +41,7 @@ export function listAdminCustomers(req: Request, res: Response, next: NextFuncti
     const rawPageSize = String(req.query.pageSize ?? '10');
     const pageSize = rawPageSize === 'all' ? 10000 : Math.max(1, Number.parseInt(rawPageSize, 10) || 10);
 
-    const all = getCustomerStore(req.tenant.slug);
+    const all = await listCustomersDb(req.tenant.id, req.tenant.slug);
     const filtered = all.filter((c) => {
       if (enabledFilter === 'true' && !c.enabled) return false;
       if (enabledFilter === 'false' && c.enabled) return false;
@@ -73,10 +78,10 @@ export function listAdminCustomers(req: Request, res: Response, next: NextFuncti
   }
 }
 
-export function getAdminCustomer(req: Request, res: Response, next: NextFunction): void {
+export async function getAdminCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
-    const customer = findCustomerById(req.tenant.slug, req.params.id);
+    const customer = await findCustomerByIdDb(req.tenant.id, req.tenant.slug, req.params.id);
     if (!customer) {
       throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
     }
@@ -90,7 +95,7 @@ export function getAdminCustomer(req: Request, res: Response, next: NextFunction
   }
 }
 
-export function createAdminCustomer(req: Request, res: Response, next: NextFunction): void {
+export async function createAdminCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -98,15 +103,19 @@ export function createAdminCustomer(req: Request, res: Response, next: NextFunct
     if (!email || !email.includes('@')) {
       throw new AppError(400, 'INVALID_EMAIL', 'El correo electrónico es obligatorio y debe ser válido');
     }
-    if (findCustomerByEmail(req.tenant.slug, email)) {
+    if (await findCustomerByEmailDb(req.tenant.id, req.tenant.slug, email)) {
       throw new AppError(409, 'EMAIL_EXISTS', 'Ya existe un cliente con este correo en la tienda');
     }
 
-    const customer = createCustomerRecord(req.tenant.slug, {
+    const customer = await createCustomerDb(req.tenant.id, req.tenant.slug, {
       customerNo: typeof body.customerNo === 'string' && body.customerNo.trim()
         ? body.customerNo.trim()
-        : generateCustomerNo(req.tenant.slug),
+        : undefined,
       enabled: typeof body.enabled === 'boolean' ? body.enabled : true,
+      role:
+        body.role === 'store_admin' || body.role === 'super_admin' || body.role === 'customer'
+          ? body.role
+          : 'customer',
       firstName: typeof body.firstName === 'string' ? body.firstName : '',
       lastName: typeof body.lastName === 'string' ? body.lastName : '',
       name: typeof body.name === 'string' ? body.name : undefined,
@@ -126,11 +135,15 @@ export function createAdminCustomer(req: Request, res: Response, next: NextFunct
   }
 }
 
-export function patchAdminCustomer(req: Request, res: Response, next: NextFunction): void {
+export async function patchAdminCustomer(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const id = req.params.id;
-    const existing = findCustomerById(req.tenant.slug, id);
+    const existing = await findCustomerByIdDb(req.tenant.id, req.tenant.slug, id);
     if (!existing) {
       throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
     }
@@ -138,21 +151,48 @@ export function patchAdminCustomer(req: Request, res: Response, next: NextFuncti
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : undefined;
     if (email && email !== existing.email) {
-      const clash = findCustomerByEmail(req.tenant.slug, email);
+      const clash = await findCustomerByEmailDb(req.tenant.id, req.tenant.slug, email);
       if (clash && clash.id !== id) {
         throw new AppError(409, 'EMAIL_EXISTS', 'Ese correo ya pertenece a otro cliente');
       }
     }
 
-    const updated = updateCustomerRecord(req.tenant.slug, id, {
+    const newPassword =
+      typeof body.password === 'string' && body.password.trim() ? body.password.trim() : undefined;
+    if (newPassword) {
+      const pwdCheck = validatePasswordPolicy(newPassword);
+      if (!pwdCheck.ok) {
+        throw new AppError(400, 'WEAK_PASSWORD', pwdCheck.message || 'Contraseña demasiado débil');
+      }
+    }
+
+    let nextRole: UserRole | undefined;
+    if (body.role === 'customer' || body.role === 'store_admin' || body.role === 'super_admin') {
+      if (body.role === 'super_admin' && req.adminUser?.role !== 'super_admin') {
+        throw new AppError(
+          403,
+          'ADMIN_ROLE_FORBIDDEN',
+          'Solo un super_admin puede asignar el rol super_admin.'
+        );
+      }
+      nextRole = body.role;
+    }
+
+    const prevEnabled = existing.enabled;
+    const prevRole = existing.role;
+    const shouldUnlock = body.unlock === true;
+
+    const updated = await updateCustomerDb(req.tenant.id, req.tenant.slug, id, {
       customerNo: typeof body.customerNo === 'string' ? body.customerNo : undefined,
       enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      role: nextRole,
+      ...(shouldUnlock ? { failedLoginAttempts: 0, lockedUntil: null } : {}),
       firstName: typeof body.firstName === 'string' ? body.firstName : undefined,
       lastName: typeof body.lastName === 'string' ? body.lastName : undefined,
       name: typeof body.name === 'string' ? body.name : undefined,
       email,
       phone: typeof body.phone === 'string' ? body.phone : undefined,
-      password: typeof body.password === 'string' && body.password.trim() ? body.password : undefined,
+      password: newPassword,
       groups: Array.isArray(body.groups) ? (body.groups as string[]) : undefined,
       customAttributes:
         body.customAttributes && typeof body.customAttributes === 'object'
@@ -160,16 +200,60 @@ export function patchAdminCustomer(req: Request, res: Response, next: NextFuncti
           : undefined,
     });
 
+    if (updated) {
+      if (typeof body.enabled === 'boolean' && body.enabled !== prevEnabled) {
+        await recordSecurityAudit({
+          req,
+          tenantId: req.tenantId,
+          userId: req.adminUser?.userId,
+          userEmail: req.adminUser?.email,
+          userRole: req.adminUser?.role,
+          scope: 'bm',
+          action: body.enabled ? 'bm.customer.enabled' : 'bm.customer.disabled',
+          targetId: updated.id,
+          details: { targetEmail: updated.email },
+        });
+      }
+
+      if (nextRole && nextRole !== prevRole) {
+        await recordSecurityAudit({
+          req,
+          tenantId: req.tenantId,
+          userId: req.adminUser?.userId,
+          userEmail: req.adminUser?.email,
+          userRole: req.adminUser?.role,
+          scope: 'bm',
+          action: 'bm.customer.role_changed',
+          targetId: updated.id,
+          details: { targetEmail: updated.email, from: prevRole, to: nextRole },
+        });
+      }
+
+      if (shouldUnlock) {
+        await recordSecurityAudit({
+          req,
+          tenantId: req.tenantId,
+          userId: req.adminUser?.userId,
+          userEmail: req.adminUser?.email,
+          userRole: req.adminUser?.role,
+          scope: 'bm',
+          action: 'bm.customer.unlocked',
+          targetId: updated.id,
+          details: { targetEmail: updated.email },
+        });
+      }
+    }
+
     res.json({ customer: toPublicCustomer(updated!) });
   } catch (error) {
     next(error);
   }
 }
 
-export function deleteAdminCustomer(req: Request, res: Response, next: NextFunction): void {
+export async function deleteAdminCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
-    const ok = deleteCustomerRecord(req.tenant.slug, req.params.id);
+    const ok = await deleteCustomerDb(req.tenant.id, req.tenant.slug, req.params.id);
     if (!ok) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
     res.json({ deleted: true, id: req.params.id });
   } catch (error) {
@@ -177,12 +261,12 @@ export function deleteAdminCustomer(req: Request, res: Response, next: NextFunct
   }
 }
 
-export function saveAdminCustomerAddress(req: Request, res: Response, next: NextFunction): void {
+export async function saveAdminCustomerAddress(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const body = (req.body ?? {}) as Record<string, unknown>;
     const addressId = req.params.addressId || (typeof body.id === 'string' ? body.id : undefined);
-    const saved = upsertCustomerAddress(req.tenant.slug, req.params.id, {
+    const saved = await upsertCustomerAddressDb(req.tenant.id, req.tenant.slug, req.params.id, {
       id: addressId,
       label: typeof body.label === 'string' ? body.label : undefined,
       recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
@@ -205,7 +289,7 @@ export function saveAdminCustomerAddress(req: Request, res: Response, next: Next
         typeof body.isDefaultBilling === 'boolean' ? body.isDefaultBilling : undefined,
     });
     if (!saved) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
-    const customer = findCustomerById(req.tenant.slug, req.params.id)!;
+    const customer = (await findCustomerByIdDb(req.tenant.id, req.tenant.slug, req.params.id))!;
     res.status(req.method === 'POST' ? 201 : 200).json({
       address: saved,
       customer: toPublicCustomer(customer),
@@ -215,12 +299,17 @@ export function saveAdminCustomerAddress(req: Request, res: Response, next: Next
   }
 }
 
-export function deleteAdminCustomerAddress(req: Request, res: Response, next: NextFunction): void {
+export async function deleteAdminCustomerAddress(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
-    const ok = deleteCustomerAddress(req.tenant.slug, req.params.id, req.params.addressId);
+    const ok = await deleteCustomerAddressDb(
+      req.tenant.id,
+      req.tenant.slug,
+      req.params.id,
+      req.params.addressId
+    );
     if (!ok) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Dirección no encontrada');
-    const customer = findCustomerById(req.tenant.slug, req.params.id)!;
+    const customer = (await findCustomerByIdDb(req.tenant.id, req.tenant.slug, req.params.id))!;
     res.json({ deleted: true, customer: toPublicCustomer(customer) });
   } catch (error) {
     next(error);
@@ -231,11 +320,11 @@ export function deleteAdminCustomerAddress(req: Request, res: Response, next: Ne
 // Customer Groups
 // ---------------------------------------------------------------------------
 
-export function listAdminCustomerGroups(req: Request, res: Response, next: NextFunction): void {
+export async function listAdminCustomerGroups(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const groups = getCustomerGroups(req.tenant.slug);
-    const customers = getCustomerStore(req.tenant.slug);
+    const customers = await listCustomersDb(req.tenant.id, req.tenant.slug);
     res.json({
       groups: groups.map((g) => ({
         ...g,

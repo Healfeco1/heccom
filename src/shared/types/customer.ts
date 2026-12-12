@@ -26,11 +26,16 @@ export interface CustomerGroup {
   createdAt: string;
 }
 
+export type UserRole = 'customer' | 'store_admin' | 'super_admin';
+
 export interface Customer {
   id: string;
   tenant: string;
   customerNo: string;
   enabled: boolean;
+  role: UserRole;
+  failedLoginAttempts: number;
+  lockedUntil: string | null;
   firstName: string;
   lastName: string;
   name: string;
@@ -46,3 +51,12 @@ export interface Customer {
 }
 
 export type PublicCustomer = Omit<Customer, 'passwordHash'>;
+
+export interface AdminSessionUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'store_admin' | 'super_admin';
+  tenantId: string;
+  tenantSlug: string;
+}

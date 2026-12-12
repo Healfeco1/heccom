@@ -83,6 +83,10 @@ function isLocalHost(hostname: string): boolean {
   );
 }
 
+function isSharedDeployHost(hostname: string): boolean {
+  return hostname.endsWith('.vercel.app');
+}
+
 function sanitizeSlug(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const normalized = raw.trim().toLowerCase();
@@ -116,8 +120,8 @@ export function extractTenantDescriptor(req: Request): TenantResolutionDescripto
     }
   }
 
-  // 2. Fallback explícito para localhost / desarrollo
-  if (isLocalHost(hostname) || isDevEnv) {
+  // 2. Fallback explícito para localhost, despliegues compartidos (*.vercel.app) o desarrollo
+  if (isLocalHost(hostname) || isSharedDeployHost(hostname) || isDevEnv) {
     const headerSlug = sanitizeSlug(req.header('x-tenant-slug'));
     if (headerSlug && !RESERVED_SUBDOMAINS.has(headerSlug)) {
       return { slug: headerSlug };
@@ -141,19 +145,21 @@ export function extractTenantDescriptor(req: Request): TenantResolutionDescripto
     }
   }
 
-  // 4. Dominio personalizado (si no es localhost ni dominio base)
+  // 4. Dominio personalizado (si no es localhost, ni *.vercel.app ni dominio base)
   if (
     hostname &&
     !isLocalHost(hostname) &&
+    !isSharedDeployHost(hostname) &&
     hostname !== baseDomain &&
     hostname !== `www.${baseDomain}`
   ) {
     return { customDomain: hostname };
   }
 
-  // 5. Sin pista de tenant en localhost y modo mock: tienda de ejemplo por defecto
-  if (isDevEnv && isLocalHost(hostname) && isMockDataMode()) {
-    return { slug: 'probiosaludable' };
+  // 5. Sin pista de tenant en *.vercel.app (o en localhost/dev): usar DEFAULT_TENANT_SLUG o tienda por defecto
+  if (isSharedDeployHost(hostname) || (isDevEnv && isLocalHost(hostname))) {
+    const defaultSlug = sanitizeSlug(process.env.DEFAULT_TENANT_SLUG) || 'probiosaludable';
+    return { slug: defaultSlug };
   }
 
   return null;

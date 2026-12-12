@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { authAdmin } from '../../middlewares/authAdmin.js';
+import { authRateLimiter } from '../../middlewares/rateLimit.js';
+import { getAdminMe, loginAdmin, logoutAdmin } from './auth.js';
 import {
   copyAdminContentAsset,
   createAdminContentAsset,
@@ -79,7 +81,15 @@ import {
 
 export const adminRouter = Router();
 
-adminRouter.use(authAdmin(['owner', 'staff']));
+// Endpoints públicos de autenticación BM (con rate limiting en login)
+adminRouter.post('/auth/login', authRateLimiter, loginAdmin);
+adminRouter.post('/login', authRateLimiter, loginAdmin);
+adminRouter.post('/auth/logout', logoutAdmin);
+
+// A partir de aquí, TODAS las rutas de BM requieren sesión BM activa + aislamiento por tienda
+adminRouter.use(authAdmin(['store_admin', 'super_admin']));
+
+adminRouter.get('/auth/me', getAdminMe);
 
 adminRouter.get('/products', listProducts);
 adminRouter.get('/products/:id', getProduct);

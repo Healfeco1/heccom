@@ -15,7 +15,12 @@ const HOVER_CLOSE_DELAY_MS = 180;
 
 function StorefrontShell() {
   const { status, tenant, error } = useTenant();
-  const { customer, isAuthenticated, logout } = useCustomerAuth();
+  const { customer, isAuthenticated, logout, disabledNotice, clearDisabledNotice } = useCustomerAuth();
+  const canAccessBm =
+    isAuthenticated &&
+    customer &&
+    (customer.role === 'store_admin' || customer.role === 'super_admin');
+  const bmUrl = tenant?.slug ? `/admin?tenant=${encodeURIComponent(tenant.slug)}` : '/admin';
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const {
     itemCount,
@@ -178,6 +183,27 @@ function StorefrontShell() {
 
           <nav className="ml-auto flex items-center gap-2.5 text-sm font-medium">
             <ThemeToggle />
+
+            {/* Acceso rápido a Business Manager (solo para store_admin y super_admin) */}
+            {canAccessBm && (
+              <Link
+                to={bmUrl}
+                title="Abrir Business Manager de esta tienda"
+                aria-label="Abrir Business Manager"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-700 transition hover:border-sky-500 hover:bg-sky-50 hover:text-sky-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-sky-400 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.9}
+                >
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <path d="M8 21h8M12 17v4" />
+                </svg>
+              </Link>
+            )}
 
             {/* Botón discreto de Cuenta a la izquierda de Carrito */}
             {isAuthenticated && customer ? (
@@ -368,6 +394,22 @@ function StorefrontShell() {
           </nav>
         )}
       </header>
+
+      {disabledNotice && (
+        <div
+          role="alert"
+          className="border-b border-rose-300 bg-rose-50 px-4 py-2.5 text-center text-xs font-medium text-rose-800 dark:border-rose-500/30 dark:bg-rose-950/60 dark:text-rose-200"
+        >
+          <span>{disabledNotice}</span>
+          <button
+            type="button"
+            onClick={clearDisabledNotice}
+            className="ml-3 underline hover:opacity-80"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
         <Outlet />

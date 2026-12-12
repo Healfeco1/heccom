@@ -2,21 +2,30 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 const DEV_TENANT_KEY = 'heccom.devTenant';
 const CART_SESSION_PREFIX = 'heccom_cart_session_';
 const CUSTOMER_TOKEN_PREFIX = 'heccom_customer_token_';
-const DEFAULT_LOCAL_TENANT = 'probiosaludable';
+const ADMIN_TOKEN_KEY = 'heccom_bm_auth_token';
+const SF_LAST_EMAIL_KEY = 'heccom_sf_last_email';
+const DEFAULT_LOCAL_TENANT =
+  import.meta.env.VITE_DEFAULT_TENANT?.trim().toLowerCase() || 'probiosaludable';
 
-function isLocalHostname(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost');
+function isLocalOrSharedHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.vercel.app')
+  );
 }
 
 /**
- * En desarrollo (localhost) el tenant se toma de `*.localhost` o de `?tenant=` y se recuerda
- * en sessionStorage para que persista al navegar o recargar (F5) en cualquier ruta.
+ * En desarrollo (localhost) o despliegues compartidos (*.vercel.app), el tenant se toma
+ * de `*.localhost` o de `?tenant=` y se recuerda en sessionStorage para que persista al
+ * navegar o recargar (F5) en cualquier ruta.
  */
 export function resolveDevTenantSlug(): string | null {
   if (typeof window === 'undefined') return null;
 
   const { hostname, search } = window.location;
-  if (!isLocalHostname(hostname)) return null;
+  if (!isLocalOrSharedHostname(hostname)) return null;
 
   if (hostname.endsWith('.localhost')) {
     const slug = hostname.slice(0, -'.localhost'.length).toLowerCase();
@@ -73,7 +82,12 @@ export function getCustomerAuthToken(explicitTenantSlug?: string): string | null
     resolveDevTenantSlug() ||
     window.location.hostname.toLowerCase() ||
     'default';
-  return window.localStorage.getItem(`${CUSTOMER_TOKEN_PREFIX}${tenantScope}`);
+  const direct = window.localStorage.getItem(`${CUSTOMER_TOKEN_PREFIX}${tenantScope}`);
+  if (direct) return direct;
+  const hostFallback = window.localStorage.getItem(
+    `${CUSTOMER_TOKEN_PREFIX}${window.location.hostname.toLowerCase()}`
+  );
+  return hostFallback;
 }
 
 export function setCustomerAuthToken(token: string | null, explicitTenantSlug?: string): void {
@@ -84,8 +98,40 @@ export function setCustomerAuthToken(token: string | null, explicitTenantSlug?: 
     window.location.hostname.toLowerCase() ||
     'default';
   const key = `${CUSTOMER_TOKEN_PREFIX}${tenantScope}`;
-  if (token) window.localStorage.setItem(key, token);
-  else window.localStorage.removeItem(key);
+  const hostKey = `${CUSTOMER_TOKEN_PREFIX}${window.location.hostname.toLowerCase()}`;
+  if (token) {
+    window.localStorage.setItem(key, token);
+    if (hostKey !== key && !isLocalOrSharedHostname(window.location.hostname)) {
+      window.localStorage.setItem(hostKey, token);
+    }
+  } else {
+    window.localStorage.removeItem(key);
+    if (hostKey !== key && !isLocalOrSharedHostname(window.location.hostname)) {
+      window.localStorage.removeItem(hostKey);
+    }
+  }
+}
+
+export function getAdminAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return window.sessionStorage.getItem(ADMIN_TOKEN_KEY);
+}
+
+export function setAdminAuthToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  if (token) window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+  else window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+}
+
+export function getLastStorefrontEmail(): string | null {
+  if (typeof window === 'undefined') return null;
+  return window.sessionStorage.getItem(SF_LAST_EMAIL_KEY);
+}
+
+export function setLastStorefrontEmail(email: string | null): void {
+  if (typeof window === 'undefined') return;
+  if (email) window.sessionStorage.setItem(SF_LAST_EMAIL_KEY, email.trim().toLowerCase());
+  else window.sessionStorage.removeItem(SF_LAST_EMAIL_KEY);
 }
 
 export type QueryParams = URLSearchParams | Record<string, string | number | undefined | null>;
@@ -127,18 +173,62 @@ export async function apiFetch<T>(
     headers.set('x-cart-session', cartSession);
   }
 
-  const customerToken = getCustomerAuthToken(devTenant ?? undefined);
-  if (customerToken && !headers.has('x-customer-token')) {
-    headers.set('x-customer-token', customerToken);
+  const isAdminPath = normalizedPath.startsWith('/admin');
+
+  if (!isAdminPath) {
+    const customerToken = getCustomerAuthToken(devTenant ?? undefined);
+    if (customerToken) {
+      if (!headers.has('x-customer-token')) {
+        headers.set('x-customer-token', customerToken);
+      }
+      if (!headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${customerToken}`);
+      }
+    }
+  } else {
+    const adminToken = getAdminAuthToken();
+    if (adminToken) {
+      if (!headers.has('x-admin-token')) {
+        headers.set('x-admin-token', adminToken);
+      }
+      if (!headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${adminToken}`);
+      }
+    }
   }
 
-  const response = await fetch(url, { ...fetchInit, headers });
+  const response = await fetch(url, {
+    ...fetchInit,
+    credentials: 'include',
+    headers,
+  });
 
   if (!response.ok) {
     const errorPayload = await response.json().catch(() => null);
+    const code: string | undefined = errorPayload?.error?.code;
     const message = errorPayload?.error?.message || `Error HTTP ${response.status}`;
-    const error = new Error(message) as Error & { status?: number };
+
+    if (typeof window !== 'undefined') {
+      if (response.status === 403 && code === 'ACCOUNT_DISABLED') {
+        window.dispatchEvent(
+          new CustomEvent('heccom:account-disabled', {
+            detail: { scope: isAdminPath ? 'bm' : 'sf', message },
+          })
+        );
+      } else if (
+        isAdminPath &&
+        response.status === 401 &&
+        !normalizedPath.startsWith('/admin/auth/login') &&
+        !normalizedPath.startsWith('/admin/login')
+      ) {
+        setAdminAuthToken(null);
+        window.dispatchEvent(new CustomEvent('heccom:admin-unauthorized'));
+      }
+    }
+
+    const error = new Error(message) as Error & { status?: number; code?: string };
     error.status = response.status;
+    error.code = code;
     throw error;
   }
 

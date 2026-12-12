@@ -14,6 +14,7 @@ import { getSeedTenantById } from '../../db/seedData.js';
 import { getSupabaseAdminClient } from '../../db/supabaseClient.js';
 import { AppError } from '../../middlewares/errorHandler.js';
 import { clearTenantCache } from '../../middlewares/tenantResolver.js';
+import { recordSecurityAudit } from '../../security/authSecurity.js';
 
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -427,6 +428,16 @@ export async function updateSettings(
     }
 
     clearTenantCache(req.tenant.slug);
+    await recordSecurityAudit({
+      req,
+      tenantId: req.tenantId,
+      userId: req.adminUser?.userId,
+      userEmail: req.adminUser?.email,
+      userRole: req.adminUser?.role,
+      scope: 'bm',
+      action: 'bm.settings.updated',
+      details: { tenantSlug: req.tenant.slug },
+    });
     res.json({ tenant: updatedTenant, settings: data });
   } catch (error) {
     next(error);

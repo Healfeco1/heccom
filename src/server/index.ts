@@ -19,6 +19,8 @@ import {
 } from './db/supabaseClient.js';
 import { cacheControl } from './middlewares/cacheControl.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { authRateLimiter } from './middlewares/rateLimit.js';
+import { securityHeaders } from './middlewares/securityHeaders.js';
 import { tenantResolver } from './middlewares/tenantResolver.js';
 
 export function createApp() {
@@ -27,7 +29,8 @@ export function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
-  app.use(cors());
+  app.use(securityHeaders);
+  app.use(cors({ origin: true, credentials: true }));
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', async (_req, res) => {
@@ -120,10 +123,12 @@ export function createApp() {
   apiRouter.post('/orders', checkoutController.placeOrder);
 
   // Cuenta de Cliente Storefront (/api/storefront/auth/*, /api/storefront/account/*, /api/storefront/orders/track)
-  apiRouter.post('/storefront/auth/register', storefrontAuthController.registerCustomer);
-  apiRouter.post('/storefront/auth/login', storefrontAuthController.loginCustomer);
-  apiRouter.post('/storefront/auth/forgot-password', storefrontAuthController.forgotPassword);
-  apiRouter.post('/storefront/auth/reset-password', storefrontAuthController.resetPassword);
+  apiRouter.post('/auth/login', authRateLimiter, storefrontAuthController.loginCustomer);
+  apiRouter.post('/storefront/auth/register', authRateLimiter, storefrontAuthController.registerCustomer);
+  apiRouter.post('/storefront/auth/login', authRateLimiter, storefrontAuthController.loginCustomer);
+  apiRouter.post('/storefront/auth/logout', storefrontAuthController.logoutCustomer);
+  apiRouter.post('/storefront/auth/forgot-password', authRateLimiter, storefrontAuthController.forgotPassword);
+  apiRouter.post('/storefront/auth/reset-password', authRateLimiter, storefrontAuthController.resetPassword);
   apiRouter.get(
     '/storefront/account/me',
     cacheControl({ maxAgeSeconds: 0, isPrivate: true }),

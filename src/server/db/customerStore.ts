@@ -4,7 +4,15 @@ import type {
   CustomerAddress,
   CustomerGroup,
   PublicCustomer,
+  UserRole,
 } from '../../shared/types/customer.js';
+import {
+  ACCOUNT_LOCKOUT_MS,
+  MAX_FAILED_LOGIN_ATTEMPTS,
+  signSessionToken,
+  verifySessionToken,
+} from '../security/authSecurity.js';
+import { getSupabaseAdminClient } from './supabaseClient.js';
 
 const customersByTenant = new Map<string, Customer[]>();
 const groupsByTenant = new Map<string, CustomerGroup[]>();
@@ -74,12 +82,17 @@ function seedGroups(): CustomerGroup[] {
 function seedCustomers(tenantSlug: string): Customer[] {
   const now = new Date().toISOString();
   const demoPass = hashPassword('Demo1234!');
+  const storeAdminPass = hashPassword('Tienda1234!');
+  const superAdminPass = hashPassword('Admin1234!');
   return [
     {
       id: crypto.randomUUID(),
       tenant: tenantSlug,
       customerNo: '00000001',
       enabled: true,
+      role: 'customer',
+      failedLoginAttempts: 0,
+      lockedUntil: null,
       firstName: 'Sofía',
       lastName: 'Ramírez',
       name: 'Sofía Ramírez',
@@ -111,6 +124,48 @@ function seedCustomers(tenantSlug: string): Customer[] {
       ],
       customAttributes: {},
       lastLoginAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: crypto.randomUUID(),
+      tenant: tenantSlug,
+      customerNo: '00000002',
+      enabled: true,
+      role: 'store_admin',
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      firstName: 'Admin',
+      lastName: tenantSlug,
+      name: `Admin ${tenantSlug}`,
+      email: `admin@${tenantSlug}.mx`,
+      phone: '3310000001',
+      passwordHash: storeAdminPass,
+      groups: [],
+      addresses: [],
+      customAttributes: {},
+      lastLoginAt: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: crypto.randomUUID(),
+      tenant: tenantSlug,
+      customerNo: '00000003',
+      enabled: true,
+      role: 'super_admin',
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      firstName: 'Super',
+      lastName: 'Admin',
+      name: 'Super Admin Heccom',
+      email: 'admin@heccom.mx',
+      phone: '3310000000',
+      passwordHash: superAdminPass,
+      groups: [],
+      addresses: [],
+      customAttributes: {},
+      lastLoginAt: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -193,6 +248,7 @@ export function createCustomerRecord(
   input: {
     customerNo?: string;
     enabled?: boolean;
+    role?: UserRole;
     firstName?: string;
     lastName?: string;
     name?: string;
@@ -217,6 +273,9 @@ export function createCustomerRecord(
     tenant: tenantSlug.toLowerCase(),
     customerNo: input.customerNo?.trim() || generateCustomerNo(tenantSlug),
     enabled: input.enabled ?? true,
+    role: input.role ?? 'customer',
+    failedLoginAttempts: 0,
+    lockedUntil: null,
     firstName: split.firstName,
     lastName: split.lastName,
     name: fullName,
@@ -241,6 +300,9 @@ export function updateCustomerRecord(
   patch: {
     customerNo?: string;
     enabled?: boolean;
+    role?: UserRole;
+    failedLoginAttempts?: number;
+    lockedUntil?: string | null;
     firstName?: string;
     lastName?: string;
     name?: string;
@@ -259,6 +321,13 @@ export function updateCustomerRecord(
     customer.customerNo = patch.customerNo.trim();
   }
   if (patch.enabled !== undefined) customer.enabled = patch.enabled;
+  if (patch.role !== undefined) customer.role = patch.role;
+  if (patch.failedLoginAttempts !== undefined) {
+    customer.failedLoginAttempts = Math.max(0, patch.failedLoginAttempts);
+  }
+  if (patch.lockedUntil !== undefined) {
+    customer.lockedUntil = patch.lockedUntil;
+  }
   if (patch.email !== undefined && patch.email.trim()) {
     customer.email = patch.email.trim().toLowerCase();
   }
@@ -398,10 +467,211 @@ export function deleteCustomerAddress(
 }
 
 // ---------------------------------------------------------------------------
-// Sesiones de cliente y tokens de restablecimiento (30 min)
+// Account Lockout, sincronización Supabase y sesiones de cliente
 // ---------------------------------------------------------------------------
 
-export function createCustomerSession(tenantSlug: string, customerId: string): string {
+function normalizeUserRole(raw: unknown): UserRole {
+  if (raw === 'store_admin' || raw === 'super_admin' || raw === 'customer') {
+    return raw;
+  }
+  return 'customer';
+}
+
+export function isCustomerLocked(customer: Customer): boolean {
+  if (!customer.lockedUntil) return false;
+  return new Date(customer.lockedUntil).getTime() > Date.now();
+}
+
+export async function syncCustomerSecurityToSupabase(
+  tenantId: string | undefined,
+  customer: Customer
+): Promise<void> {
+  if (!tenantId) return;
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return;
+  try {
+    await supabase
+      .from('customers')
+      .update({
+        enabled: customer.enabled,
+        role: customer.role,
+        failed_login_attempts: customer.failedLoginAttempts,
+        locked_until: customer.lockedUntil,
+        last_login_at: customer.lastLoginAt,
+      })
+      .eq('tenant_id', tenantId)
+      .eq('email', customer.email);
+  } catch {
+    // Si la migración 002 aún no se corrió, no romper el flujo local
+  }
+}
+
+export async function findCustomerForAuth(
+  tenantId: string,
+  tenantSlug: string,
+  email: string
+): Promise<Customer | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+
+  // Intentar sincronizar estado real desde Supabase si existe
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .eq('email', normalized)
+        .maybeSingle<Record<string, unknown>>();
+
+      if (data) {
+        const existing = findCustomerByEmail(tenantSlug, normalized);
+        const mapped: Customer = {
+          id: String(data.id),
+          tenant: tenantSlug.toLowerCase(),
+          customerNo: String(data.customer_no ?? '00000001'),
+          enabled: data.enabled !== false,
+          role: normalizeUserRole(data.role),
+          failedLoginAttempts: Number(data.failed_login_attempts ?? 0) || 0,
+          lockedUntil: typeof data.locked_until === 'string' ? data.locked_until : null,
+          firstName: String(data.first_name ?? ''),
+          lastName: String(data.last_name ?? ''),
+          name: String(data.name ?? normalized),
+          email: normalized,
+          phone: String(data.phone ?? ''),
+          passwordHash: String(data.password_hash ?? ''),
+          groups: existing?.groups ?? [],
+          addresses: existing?.addresses ?? [],
+          customAttributes:
+            data.custom_attributes && typeof data.custom_attributes === 'object'
+              ? (data.custom_attributes as Record<string, unknown>)
+              : {},
+          lastLoginAt: typeof data.last_login_at === 'string' ? data.last_login_at : null,
+          createdAt: String(data.created_at ?? new Date().toISOString()),
+          updatedAt: String(data.updated_at ?? new Date().toISOString()),
+        };
+
+        const store = getCustomerStore(tenantSlug);
+        const idx = store.findIndex((c) => c.email.toLowerCase() === normalized);
+        if (idx >= 0) store[idx] = mapped;
+        else store.unshift(mapped);
+        return mapped;
+      }
+    } catch {
+      // Fallback a store en memoria
+    }
+  }
+
+  return findCustomerByEmail(tenantSlug, normalized);
+}
+
+export async function findCustomerByIdForAuth(
+  tenantId: string,
+  tenantSlug: string,
+  id: string
+): Promise<Customer | null> {
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .eq('id', id)
+        .maybeSingle<Record<string, unknown>>();
+
+      if (data) {
+        const existing = findCustomerById(tenantSlug, id);
+        const mapped: Customer = {
+          id: String(data.id),
+          tenant: tenantSlug.toLowerCase(),
+          customerNo: String(data.customer_no ?? '00000001'),
+          enabled: data.enabled !== false,
+          role: normalizeUserRole(data.role),
+          failedLoginAttempts: Number(data.failed_login_attempts ?? 0) || 0,
+          lockedUntil: typeof data.locked_until === 'string' ? data.locked_until : null,
+          firstName: String(data.first_name ?? ''),
+          lastName: String(data.last_name ?? ''),
+          name: String(data.name ?? ''),
+          email: String(data.email ?? '').toLowerCase(),
+          phone: String(data.phone ?? ''),
+          passwordHash: String(data.password_hash ?? ''),
+          groups: existing?.groups ?? [],
+          addresses: existing?.addresses ?? [],
+          customAttributes:
+            data.custom_attributes && typeof data.custom_attributes === 'object'
+              ? (data.custom_attributes as Record<string, unknown>)
+              : {},
+          lastLoginAt: typeof data.last_login_at === 'string' ? data.last_login_at : null,
+          createdAt: String(data.created_at ?? new Date().toISOString()),
+          updatedAt: String(data.updated_at ?? new Date().toISOString()),
+        };
+
+        const store = getCustomerStore(tenantSlug);
+        const idx = store.findIndex((c) => c.id === id);
+        if (idx >= 0) store[idx] = mapped;
+        else store.unshift(mapped);
+        return mapped;
+      }
+    } catch {
+      // Fallback a store en memoria
+    }
+  }
+
+  return findCustomerById(tenantSlug, id);
+}
+
+export async function recordFailedLoginAttempt(
+  tenantId: string,
+  tenantSlug: string,
+  customer: Customer
+): Promise<{ locked: boolean; lockedUntil: string | null; attempts: number }> {
+  const nextAttempts = (customer.failedLoginAttempts || 0) + 1;
+  const shouldLock = nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS;
+  const lockedUntil = shouldLock ? new Date(Date.now() + ACCOUNT_LOCKOUT_MS).toISOString() : null;
+
+  updateCustomerRecord(tenantSlug, customer.id, {
+    failedLoginAttempts: nextAttempts,
+    lockedUntil,
+  });
+  await syncCustomerSecurityToSupabase(tenantId, customer);
+
+  return { locked: shouldLock, lockedUntil, attempts: nextAttempts };
+}
+
+export async function resetFailedLoginAttempts(
+  tenantId: string,
+  tenantSlug: string,
+  customer: Customer
+): Promise<void> {
+  if (customer.failedLoginAttempts === 0 && !customer.lockedUntil) return;
+  updateCustomerRecord(tenantSlug, customer.id, {
+    failedLoginAttempts: 0,
+    lockedUntil: null,
+  });
+  await syncCustomerSecurityToSupabase(tenantId, customer);
+}
+
+export function createCustomerSession(
+  tenantSlug: string,
+  customerId: string,
+  tenantId = '',
+  customer?: Customer
+): string {
+  const resolved = customer ?? findCustomerById(tenantSlug, customerId);
+  if (resolved) {
+    const { token } = signSessionToken({
+      scope: 'sf',
+      userId: resolved.id,
+      email: resolved.email,
+      role: resolved.role,
+      tenantId: tenantId || tenantSlug,
+      tenantSlug,
+    });
+    return token;
+  }
+
   const token = crypto.randomBytes(32).toString('hex');
   sessionsByToken.set(token, {
     tenant: tenantSlug.toLowerCase(),
@@ -411,12 +681,56 @@ export function createCustomerSession(tenantSlug: string, customerId: string): s
   return token;
 }
 
+export type CustomerSessionResolution =
+  | { status: 'ok'; customer: Customer }
+  | { status: 'disabled'; customer: Customer }
+  | { status: 'locked'; customer: Customer }
+  | { status: 'invalid' };
+
+export async function resolveCustomerSessionStatus(
+  tenantId: string,
+  tenantSlug: string,
+  token: string | null
+): Promise<CustomerSessionResolution> {
+  if (!token) return { status: 'invalid' };
+
+  const signed = verifySessionToken(token, 'sf');
+  if (signed) {
+    if (signed.tenantSlug !== tenantSlug.toLowerCase()) {
+      return { status: 'invalid' };
+    }
+    const customer =
+      (await findCustomerByIdForAuth(tenantId, tenantSlug, signed.userId)) ||
+      (await findCustomerForAuth(tenantId, tenantSlug, signed.email));
+    if (!customer) return { status: 'invalid' };
+    if (!customer.enabled) return { status: 'disabled', customer };
+    if (isCustomerLocked(customer)) return { status: 'locked', customer };
+    return { status: 'ok', customer };
+  }
+
+  const session = sessionsByToken.get(token.trim());
+  if (!session || session.tenant !== tenantSlug.toLowerCase()) {
+    return { status: 'invalid' };
+  }
+  const customer = await findCustomerByIdForAuth(tenantId, tenantSlug, session.customerId);
+  if (!customer) return { status: 'invalid' };
+  if (!customer.enabled) return { status: 'disabled', customer };
+  if (isCustomerLocked(customer)) return { status: 'locked', customer };
+  return { status: 'ok', customer };
+}
+
 export function resolveCustomerByToken(tenantSlug: string, token: string | null): Customer | null {
   if (!token) return null;
+  const signed = verifySessionToken(token, 'sf');
+  if (signed && signed.tenantSlug === tenantSlug.toLowerCase()) {
+    const customer = findCustomerById(tenantSlug, signed.userId) ?? findCustomerByEmail(tenantSlug, signed.email);
+    if (!customer || !customer.enabled || isCustomerLocked(customer)) return null;
+    return customer;
+  }
   const session = sessionsByToken.get(token.trim());
   if (!session || session.tenant !== tenantSlug.toLowerCase()) return null;
   const customer = findCustomerById(tenantSlug, session.customerId);
-  if (!customer || !customer.enabled) return null;
+  if (!customer || !customer.enabled || isCustomerLocked(customer)) return null;
   return customer;
 }
 

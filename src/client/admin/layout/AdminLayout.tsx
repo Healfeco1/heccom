@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../core/apiClient';
 import { ThemeToggle } from '../../core/theme/ThemeToggle';
+import { useAdminAuth } from '../auth/AdminAuthContext';
 import { AdminBreadcrumbProvider, useAdminBreadcrumb } from './AdminBreadcrumbContext';
-import { AdminTenantProvider, useAdminTenant } from './AdminTenantContext';
+import { useAdminTenant } from './AdminTenantContext';
 
 interface BmModuleLink {
   to: string;
@@ -517,7 +518,11 @@ function resolveBreadcrumbs(pathname: string, tailLabel: string | null): Breadcr
 
 function AdminShell() {
   const { tenantSlug, setTenantSlug, tenants } = useAdminTenant();
+  const { adminUser, logout } = useAdminAuth();
   const { tailLabel } = useAdminBreadcrumb();
+  const isSuperAdmin = adminUser?.role === 'super_admin';
+  const currentTenantLabel =
+    tenants.find((t) => t.slug === tenantSlug)?.label ?? tenantSlug;
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -689,11 +694,27 @@ function AdminShell() {
                 </svg>
               </Link>
 
-              <a
-                href={storefrontUrl}
-                title="Salir al Storefront"
-                aria-label="Salir al Storefront"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/10 dark:hover:text-white"
+              {adminUser && (
+                <span
+                  title={`${adminUser.email} (${adminUser.role})`}
+                  className="hidden items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-white/10 dark:bg-neutral-800 dark:text-neutral-200 sm:inline-flex"
+                >
+                  <span className="max-w-[140px] truncate">{adminUser.email}</span>
+                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-500/20 dark:text-sky-300">
+                    {isSuperAdmin ? 'Super Admin' : 'Store Admin'}
+                  </span>
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  navigate('/admin/login', { replace: true });
+                }}
+                title="Cerrar sesión de Business Manager"
+                aria-label="Cerrar sesión de Business Manager"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-600 transition hover:bg-rose-50 hover:text-rose-700 dark:text-neutral-300 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
               >
                 <svg
                   className="h-4 w-4"
@@ -706,7 +727,7 @@ function AdminShell() {
                   <polyline points="16 17 21 12 16 7" />
                   <line x1="21" y1="12" x2="9" y2="12" />
                 </svg>
-              </a>
+              </button>
             </div>
           </div>
         </div>
@@ -741,24 +762,34 @@ function AdminShell() {
                 </svg>
               </button>
 
-              {/* Selector de Sitio / Tenant */}
+              {/* Selector de Sitio / Tenant (solo editable para super_admin; fijo para store_admin) */}
               <div className="flex items-center border-r border-neutral-200 pr-2 dark:border-white/10 sm:pr-3">
-                <select
-                  aria-label="Seleccionar sitio activo"
-                  value={tenantSlug}
-                  onChange={(e) => setTenantSlug(e.target.value)}
-                  className="max-w-[165px] cursor-pointer truncate rounded-lg bg-transparent py-1.5 pr-6 pl-1.5 text-sm font-semibold text-neutral-900 focus:bg-neutral-100 focus:outline-none dark:text-neutral-100 dark:focus:bg-neutral-800 sm:max-w-none"
-                >
-                  {tenants.map((t) => (
-                    <option
-                      key={t.slug}
-                      value={t.slug}
-                      className="bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
-                    >
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
+                {isSuperAdmin ? (
+                  <select
+                    aria-label="Seleccionar sitio activo"
+                    value={tenantSlug}
+                    onChange={(e) => setTenantSlug(e.target.value)}
+                    className="max-w-[165px] cursor-pointer truncate rounded-lg bg-transparent py-1.5 pr-6 pl-1.5 text-sm font-semibold text-neutral-900 focus:bg-neutral-100 focus:outline-none dark:text-neutral-100 dark:focus:bg-neutral-800 sm:max-w-none"
+                  >
+                    {tenants.map((t) => (
+                      <option
+                        key={t.slug}
+                        value={t.slug}
+                        className="bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
+                      >
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span
+                    title="Tienda asignada (Store Admin)"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-100 px-2.5 py-1 text-sm font-semibold text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    <span className="max-w-[165px] truncate sm:max-w-none">{currentTenantLabel}</span>
+                  </span>
+                )}
               </div>
 
               {/* Dropdowns desktop: Merchant Tools & Administration */}
@@ -1160,10 +1191,8 @@ function AdminShell() {
 
 export function AdminLayout() {
   return (
-    <AdminTenantProvider>
-      <AdminBreadcrumbProvider>
-        <AdminShell />
-      </AdminBreadcrumbProvider>
-    </AdminTenantProvider>
+    <AdminBreadcrumbProvider>
+      <AdminShell />
+    </AdminBreadcrumbProvider>
   );
 }

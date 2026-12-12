@@ -1,6 +1,10 @@
-import { Suspense, lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Suspense, lazy, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AdminAuthProvider, useAdminAuth } from './auth/AdminAuthContext';
 import { AdminLayout } from './layout/AdminLayout';
+import { AdminTenantProvider } from './layout/AdminTenantContext';
+
+const AdminLoginPage = lazy(() => import('./auth/AdminLoginPage'));
 
 const AdminDashboardPage = lazy(() => import('./dashboard/AdminDashboardPage'));
 const AdminMerchantToolsHubPage = lazy(() => import('./dashboard/AdminMerchantToolsHubPage'));
@@ -30,17 +34,51 @@ const AdminSystemObjectsPage = lazy(() => import('./system/AdminSystemObjectsPag
 const AdminSystemObjectDetailPage = lazy(() => import('./system/AdminSystemObjectDetailPage'));
 const AdminDataReplicationPage = lazy(() => import('./system/AdminDataReplicationPage'));
 
+function RequireAdminAuth({ children }: { children: ReactNode }) {
+  const { isAuthenticated, loading } = useAdminAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-8 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+        Verificando sesión de Business Manager...
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <Navigate
+        to="/admin/login"
+        replace
+        state={{ from: `${location.pathname}${location.search}` }}
+      />
+    );
+  }
+
+  return <>{children}</>;
+}
+
 export function AdminApp() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-8 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
-          Cargando Business Manager...
-        </div>
-      }
-    >
-      <Routes>
-        <Route element={<AdminLayout />}>
+    <AdminTenantProvider>
+      <AdminAuthProvider>
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-8 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+              Cargando Business Manager...
+            </div>
+          }
+        >
+          <Routes>
+            <Route path="login" element={<AdminLoginPage />} />
+            <Route
+              element={
+                <RequireAdminAuth>
+                  <AdminLayout />
+                </RequireAdminAuth>
+              }
+            >
           <Route index element={<Navigate to="preferences" replace />} />
           <Route path="dashboard" element={<AdminDashboardPage />} />
           <Route path="merchant-tools" element={<AdminMerchantToolsHubPage />} />
@@ -226,7 +264,9 @@ export function AdminApp() {
           <Route path="inventory" element={<Navigate to="../catalog/products" replace />} />
         </Route>
       </Routes>
-    </Suspense>
+        </Suspense>
+      </AdminAuthProvider>
+    </AdminTenantProvider>
   );
 }
 

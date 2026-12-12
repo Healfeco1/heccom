@@ -5,19 +5,38 @@ import {
   listOrdersByCustomer,
 } from '../db/cartRepository.js';
 import {
+  createCustomerDb,
+  createSessionDb,
+  deleteCustomerAddressDb,
+  findCustomerByEmailDb,
+  recordFailedLoginDb,
+  resetFailedLoginDb,
+  resolveSessionDb,
+  revokeSessionDb,
+  updateCustomerDb,
+  upsertCustomerAddressDb,
+} from '../db/customerRepository.js';
+import {
   consumePasswordResetToken,
-  createCustomerRecord,
-  createCustomerSession,
   createPasswordResetToken,
-  deleteCustomerAddress,
-  findCustomerByEmail,
-  resolveCustomerByToken,
+  isCustomerLocked,
   toPublicCustomer,
-  updateCustomerRecord,
-  upsertCustomerAddress,
   verifyPassword,
 } from '../db/customerStore.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import {
+  clearSessionCookie,
+  DISABLED_ACCOUNT_MESSAGE,
+  formatLockoutMessage,
+  INVALID_CREDENTIALS_MESSAGE,
+  parseCookies,
+  recordSecurityAudit,
+  revokeSessionToken,
+  setSessionCookie,
+  SF_COOKIE_NAME,
+  SF_SESSION_IDLE_MS,
+  validatePasswordPolicy,
+} from '../security/authSecurity.js';
 
 export function extractCustomerToken(req: Request): string | null {
   const headerToken = req.header('x-customer-token')?.trim();
@@ -26,24 +45,37 @@ export function extractCustomerToken(req: Request): string | null {
   if (auth && auth.toLowerCase().startsWith('bearer ')) {
     return auth.slice(7).trim();
   }
-  return null;
+  const cookies = parseCookies(req);
+  return cookies[SF_COOKIE_NAME] || null;
 }
 
-function requireAuthenticatedCustomer(req: Request) {
+async function requireAuthenticatedCustomer(req: Request, res: Response) {
   if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
   const token = extractCustomerToken(req);
-  const customer = resolveCustomerByToken(req.tenant.slug, token);
-  if (!customer) {
+  const resolved = await resolveSessionDb(req.tenant.id, req.tenant.slug, token, 'sf');
+  if (resolved.status === 'disabled') {
+    await revokeSessionDb(token);
+    revokeSessionToken(token);
+    clearSessionCookie(res, SF_COOKIE_NAME, 'Lax');
+    throw new AppError(403, 'ACCOUNT_DISABLED', DISABLED_ACCOUNT_MESSAGE);
+  }
+  if (resolved.status === 'locked') {
+    await revokeSessionDb(token);
+    revokeSessionToken(token);
+    clearSessionCookie(res, SF_COOKIE_NAME, 'Lax');
+    throw new AppError(423, 'ACCOUNT_LOCKED', formatLockoutMessage(resolved.customer.lockedUntil!));
+  }
+  if (resolved.status !== 'ok') {
     throw new AppError(401, 'UNAUTHORIZED', 'Inicia sesión para continuar');
   }
-  return { tenant: req.tenant, customer };
+  return { tenant: req.tenant, customer: resolved.customer };
 }
 
 /**
  * POST /api/storefront/auth/register
- * Crea cuenta por tenant, hashea contraseña, inicia sesión y vincula órdenes guest previas.
+ * Crea cuenta por tenant en public.customers, hashea contraseña (scrypt), crea sesión en public.customer_sessions y vincula órdenes guest previas.
  */
-export function registerCustomer(req: Request, res: Response, next: NextFunction): void {
+export async function registerCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -60,11 +92,13 @@ export function registerCustomer(req: Request, res: Response, next: NextFunction
     if (!name && !firstName) {
       throw new AppError(400, 'NAME_REQUIRED', 'Ingresa tu nombre');
     }
-    if (password.length < 6) {
-      throw new AppError(400, 'WEAK_PASSWORD', 'La contraseña debe tener al menos 6 caracteres');
+    const pwdCheck = validatePasswordPolicy(password);
+    if (!pwdCheck.ok) {
+      throw new AppError(400, 'WEAK_PASSWORD', pwdCheck.message || 'Contraseña demasiado débil');
     }
 
-    if (findCustomerByEmail(req.tenant.slug, email)) {
+    const existing = await findCustomerByEmailDb(req.tenant.id, req.tenant.slug, email);
+    if (existing) {
       throw new AppError(
         409,
         'EMAIL_ALREADY_EXISTS',
@@ -72,21 +106,21 @@ export function registerCustomer(req: Request, res: Response, next: NextFunction
       );
     }
 
-    const customer = createCustomerRecord(req.tenant.slug, {
+    const now = new Date().toISOString();
+    const customer = await createCustomerDb(req.tenant.id, req.tenant.slug, {
       name: name || `${firstName} ${lastName}`.trim(),
       firstName: firstName || undefined,
       lastName: lastName || undefined,
       email,
       phone,
       password,
+      lastLoginAt: now,
     });
-
-    const now = new Date().toISOString();
-    updateCustomerRecord(req.tenant.slug, customer.id, { lastLoginAt: now });
 
     // Vincular pedidos previos hechos como invitado con ese correo y tenant
     const linkedOrdersCount = linkGuestOrdersToCustomer(req.tenant.id, email, customer.id);
-    const token = createCustomerSession(req.tenant.slug, customer.id);
+    const token = await createSessionDb(req.tenant.id, req.tenant.slug, customer, 'sf');
+    setSessionCookie(res, SF_COOKIE_NAME, token, SF_SESSION_IDLE_MS, 'Lax');
 
     res.status(201).json({
       token,
@@ -101,7 +135,7 @@ export function registerCustomer(req: Request, res: Response, next: NextFunction
 /**
  * POST /api/storefront/auth/login
  */
-export function loginCustomer(req: Request, res: Response, next: NextFunction): void {
+export async function loginCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -112,27 +146,66 @@ export function loginCustomer(req: Request, res: Response, next: NextFunction): 
       throw new AppError(400, 'CREDENTIALS_REQUIRED', 'Ingresa tu correo y contraseña');
     }
 
-    const customer = findCustomerByEmail(req.tenant.slug, email);
+    const customer = await findCustomerByEmailDb(req.tenant.id, req.tenant.slug, email);
+
+    if (customer && isCustomerLocked(customer)) {
+      await recordSecurityAudit({
+        req,
+        tenantId: req.tenant.id,
+        userId: customer.id,
+        userEmail: customer.email,
+        userRole: customer.role,
+        scope: 'sf',
+        action: 'sf.login.locked',
+      });
+      throw new AppError(423, 'ACCOUNT_LOCKED', formatLockoutMessage(customer.lockedUntil!));
+    }
+
     if (!customer || !verifyPassword(password, customer.passwordHash)) {
-      throw new AppError(401, 'INVALID_CREDENTIALS', 'Correo o contraseña incorrectos');
+      if (customer) {
+        const lockResult = await recordFailedLoginDb(req.tenant.id, req.tenant.slug, customer);
+        await recordSecurityAudit({
+          req,
+          tenantId: req.tenant.id,
+          userId: customer.id,
+          userEmail: customer.email,
+          userRole: customer.role,
+          scope: 'sf',
+          action: lockResult.locked ? 'sf.login.locked' : 'sf.login.failed',
+          details: { attempts: lockResult.attempts },
+        });
+        if (lockResult.locked && lockResult.lockedUntil) {
+          throw new AppError(423, 'ACCOUNT_LOCKED', formatLockoutMessage(lockResult.lockedUntil));
+        }
+      }
+      throw new AppError(401, 'INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE);
     }
 
     if (!customer.enabled) {
-      throw new AppError(
-        403,
-        'ACCOUNT_DISABLED',
-        'Esta cuenta está desactivada. Contacta a soporte de la tienda.'
-      );
+      await recordSecurityAudit({
+        req,
+        tenantId: req.tenant.id,
+        userId: customer.id,
+        userEmail: customer.email,
+        userRole: customer.role,
+        scope: 'sf',
+        action: 'sf.login.disabled',
+      });
+      throw new AppError(403, 'ACCOUNT_DISABLED', DISABLED_ACCOUNT_MESSAGE);
     }
 
+    await resetFailedLoginDb(req.tenant.id, req.tenant.slug, customer);
     const now = new Date().toISOString();
-    updateCustomerRecord(req.tenant.slug, customer.id, { lastLoginAt: now });
-    linkGuestOrdersToCustomer(req.tenant.id, email, customer.id);
-    const token = createCustomerSession(req.tenant.slug, customer.id);
+    const updatedCustomer =
+      (await updateCustomerDb(req.tenant.id, req.tenant.slug, customer.id, { lastLoginAt: now })) ??
+      customer;
+    linkGuestOrdersToCustomer(req.tenant.id, email, updatedCustomer.id);
+    const token = await createSessionDb(req.tenant.id, req.tenant.slug, updatedCustomer, 'sf');
+    setSessionCookie(res, SF_COOKIE_NAME, token, SF_SESSION_IDLE_MS, 'Lax');
 
     res.json({
       token,
-      customer: toPublicCustomer(customer),
+      customer: toPublicCustomer(updatedCustomer),
     });
   } catch (error) {
     next(error);
@@ -140,9 +213,22 @@ export function loginCustomer(req: Request, res: Response, next: NextFunction): 
 }
 
 /**
+ * POST /api/storefront/auth/logout
+ */
+export async function logoutCustomer(req: Request, res: Response): Promise<void> {
+  const token = extractCustomerToken(req);
+  if (token) {
+    await revokeSessionDb(token);
+    revokeSessionToken(token);
+  }
+  clearSessionCookie(res, SF_COOKIE_NAME, 'Lax');
+  res.json({ ok: true });
+}
+
+/**
  * POST /api/storefront/auth/forgot-password
  */
-export function forgotPassword(req: Request, res: Response, next: NextFunction): void {
+export async function forgotPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -152,7 +238,7 @@ export function forgotPassword(req: Request, res: Response, next: NextFunction):
       throw new AppError(400, 'INVALID_EMAIL', 'Ingresa un correo electrónico válido');
     }
 
-    const customer = findCustomerByEmail(req.tenant.slug, email);
+    const customer = await findCustomerByEmailDb(req.tenant.id, req.tenant.slug, email);
     let devResetUrl: string | undefined;
 
     if (customer) {
@@ -189,8 +275,9 @@ export function resetPassword(req: Request, res: Response, next: NextFunction): 
     if (!token) {
       throw new AppError(400, 'TOKEN_REQUIRED', 'Falta el token de restablecimiento');
     }
-    if (newPassword.length < 6) {
-      throw new AppError(400, 'WEAK_PASSWORD', 'La nueva contraseña debe tener al menos 6 caracteres');
+    const pwdCheck = validatePasswordPolicy(newPassword);
+    if (!pwdCheck.ok) {
+      throw new AppError(400, 'WEAK_PASSWORD', pwdCheck.message || 'Contraseña demasiado débil');
     }
 
     const updated = consumePasswordResetToken(req.tenant.slug, token, newPassword);
@@ -211,9 +298,9 @@ export function resetPassword(req: Request, res: Response, next: NextFunction): 
 /**
  * GET /api/storefront/account/me
  */
-export function getAccountMe(req: Request, res: Response, next: NextFunction): void {
+export async function getAccountMe(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { customer } = requireAuthenticatedCustomer(req);
+    const { customer } = await requireAuthenticatedCustomer(req, res);
     res.json({ customer: toPublicCustomer(customer) });
   } catch (error) {
     next(error);
@@ -223,9 +310,9 @@ export function getAccountMe(req: Request, res: Response, next: NextFunction): v
 /**
  * PATCH /api/storefront/account/me
  */
-export function updateAccountMe(req: Request, res: Response, next: NextFunction): void {
+export async function updateAccountMe(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { tenant, customer } = requireAuthenticatedCustomer(req);
+    const { tenant, customer } = await requireAuthenticatedCustomer(req, res);
     const body = (req.body ?? {}) as Record<string, unknown>;
 
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : undefined;
@@ -233,7 +320,7 @@ export function updateAccountMe(req: Request, res: Response, next: NextFunction)
       if (!email.includes('@')) {
         throw new AppError(400, 'INVALID_EMAIL', 'Correo electrónico inválido');
       }
-      const existing = findCustomerByEmail(tenant.slug, email);
+      const existing = await findCustomerByEmailDb(tenant.id, tenant.slug, email);
       if (existing && existing.id !== customer.id) {
         throw new AppError(409, 'EMAIL_TAKEN', 'Ese correo ya está registrado en otra cuenta');
       }
@@ -241,8 +328,9 @@ export function updateAccountMe(req: Request, res: Response, next: NextFunction)
 
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
     if (newPassword) {
-      if (newPassword.length < 6) {
-        throw new AppError(400, 'WEAK_PASSWORD', 'La nueva contraseña debe tener al menos 6 caracteres');
+      const pwdCheck = validatePasswordPolicy(newPassword);
+      if (!pwdCheck.ok) {
+        throw new AppError(400, 'WEAK_PASSWORD', pwdCheck.message || 'Contraseña demasiado débil');
       }
       if (typeof body.currentPassword === 'string' && body.currentPassword) {
         if (!verifyPassword(body.currentPassword, customer.passwordHash)) {
@@ -251,7 +339,7 @@ export function updateAccountMe(req: Request, res: Response, next: NextFunction)
       }
     }
 
-    const updated = updateCustomerRecord(tenant.slug, customer.id, {
+    const updated = await updateCustomerDb(tenant.id, tenant.slug, customer.id, {
       name: typeof body.name === 'string' ? body.name : undefined,
       firstName: typeof body.firstName === 'string' ? body.firstName : undefined,
       lastName: typeof body.lastName === 'string' ? body.lastName : undefined,
@@ -269,9 +357,9 @@ export function updateAccountMe(req: Request, res: Response, next: NextFunction)
 /**
  * GET /api/storefront/account/orders
  */
-export function getAccountOrders(req: Request, res: Response, next: NextFunction): void {
+export async function getAccountOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { tenant, customer } = requireAuthenticatedCustomer(req);
+    const { tenant, customer } = await requireAuthenticatedCustomer(req, res);
     const orders = listOrdersByCustomer(tenant.id, customer.id, customer.email);
     res.json({ orders });
   } catch (error) {
@@ -283,13 +371,13 @@ export function getAccountOrders(req: Request, res: Response, next: NextFunction
  * POST /api/storefront/account/addresses
  * PATCH /api/storefront/account/addresses/:addressId
  */
-export function saveAccountAddress(req: Request, res: Response, next: NextFunction): void {
+export async function saveAccountAddress(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { tenant, customer } = requireAuthenticatedCustomer(req);
+    const { tenant, customer } = await requireAuthenticatedCustomer(req, res);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const addressId = req.params.addressId || (typeof body.id === 'string' ? body.id : undefined);
 
-    const saved = upsertCustomerAddress(tenant.slug, customer.id, {
+    const saved = await upsertCustomerAddressDb(tenant.id, tenant.slug, customer.id, {
       id: addressId,
       label: typeof body.label === 'string' ? body.label : undefined,
       recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
@@ -316,9 +404,10 @@ export function saveAccountAddress(req: Request, res: Response, next: NextFuncti
       throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
     }
 
+    const refreshed = (await findCustomerByEmailDb(tenant.id, tenant.slug, customer.email)) ?? customer;
     res.status(req.method === 'POST' ? 201 : 200).json({
       address: saved,
-      customer: toPublicCustomer(customer),
+      customer: toPublicCustomer(refreshed),
     });
   } catch (error) {
     next(error);
@@ -328,14 +417,15 @@ export function saveAccountAddress(req: Request, res: Response, next: NextFuncti
 /**
  * DELETE /api/storefront/account/addresses/:addressId
  */
-export function removeAccountAddress(req: Request, res: Response, next: NextFunction): void {
+export async function removeAccountAddress(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { tenant, customer } = requireAuthenticatedCustomer(req);
-    const ok = deleteCustomerAddress(tenant.slug, customer.id, req.params.addressId);
+    const { tenant, customer } = await requireAuthenticatedCustomer(req, res);
+    const ok = await deleteCustomerAddressDb(tenant.id, tenant.slug, customer.id, req.params.addressId);
     if (!ok) {
       throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Dirección no encontrada');
     }
-    res.json({ deleted: true, customer: toPublicCustomer(customer) });
+    const refreshed = (await findCustomerByEmailDb(tenant.id, tenant.slug, customer.email)) ?? customer;
+    res.json({ deleted: true, customer: toPublicCustomer(refreshed) });
   } catch (error) {
     next(error);
   }
