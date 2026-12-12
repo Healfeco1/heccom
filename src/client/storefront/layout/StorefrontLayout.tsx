@@ -19,7 +19,7 @@ function StorefrontShell() {
   const canAccessBm =
     isAuthenticated &&
     customer &&
-    (customer.role === 'store_admin' || customer.role === 'super_admin');
+    customer.role !== 'customer';
   const bmUrl = tenant?.slug ? `/admin?tenant=${encodeURIComponent(tenant.slug)}` : '/admin';
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const {

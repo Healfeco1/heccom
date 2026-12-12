@@ -1,13 +1,50 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import type { AdminModuleKey } from '@shared/types/index';
 import { apiFetch } from '../../core/apiClient';
+import { useAdminAuth } from '../auth/AdminAuthContext';
 import { useAdminTenant } from '../layout/AdminTenantContext';
 
-const BASE_ADMIN_CARDS = [
+const BASE_ADMIN_CARDS: Array<{
+  to: string;
+  title: string;
+  description: string;
+  module: AdminModuleKey;
+  iconBg: string;
+  icon: React.ReactNode;
+}> = [
+  {
+    to: '/admin/organization/users',
+    title: 'Usuarios',
+    description: 'Crea administradores, promueve clientes, asigna roles y controla accesos.',
+    module: 'users_roles',
+    iconBg: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    ),
+  },
+  {
+    to: '/admin/organization/roles',
+    title: 'Roles y Permisos',
+    description: 'Configura permisos de lectura y escritura por módulo para cada rol del BM.',
+    module: 'users_roles',
+    iconBg: 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300',
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      </svg>
+    ),
+  },
   {
     to: '/admin/system-objects',
     title: 'System Object Types',
     description: 'Define atributos personalizados dinámicos para Product, Order, Basket y SitePreferences.',
+    module: 'settings',
     iconBg: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
     icon: (
       <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
@@ -20,6 +57,7 @@ const BASE_ADMIN_CARDS = [
     to: '/admin/preferences',
     title: 'Configuración general',
     description: 'Parámetros globales, branding, contacto y reglas operativas de la tienda.',
+    module: 'settings',
     iconBg: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
     icon: (
       <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
@@ -33,6 +71,7 @@ const REPLICATION_CARD = {
   to: '/admin/replication',
   title: 'Data Replication',
   description: 'Sincronización bidireccional (Dev ↔ Prod) de catálogo, preferencias, CMS y Storage.',
+  module: 'replication' as AdminModuleKey,
   iconBg: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
   icon: (
     <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
@@ -46,9 +85,17 @@ const REPLICATION_CARD = {
 
 export function AdminAdministrationHubPage() {
   const { tenantSlug } = useAdminTenant();
+  const { adminUser } = useAdminAuth();
   const [replicationEnabled, setReplicationEnabled] = useState(false);
 
+  const canRead = (mod: AdminModuleKey) =>
+    adminUser?.role === 'super_admin' || Boolean(adminUser?.permissions?.[mod]?.read);
+
   useEffect(() => {
+    if (!canRead('replication')) {
+      setReplicationEnabled(false);
+      return;
+    }
     let active = true;
     apiFetch<{ enabled?: boolean }>('/admin/replication/status', {
       headers: { 'x-tenant-slug': tenantSlug },
@@ -62,9 +109,12 @@ export function AdminAdministrationHubPage() {
     return () => {
       active = false;
     };
-  }, [tenantSlug]);
+  }, [tenantSlug, adminUser]);
 
-  const cards = replicationEnabled ? [...BASE_ADMIN_CARDS, REPLICATION_CARD] : BASE_ADMIN_CARDS;
+  const cards = [
+    ...BASE_ADMIN_CARDS.filter((c) => canRead(c.module)),
+    ...(replicationEnabled && canRead('replication') ? [REPLICATION_CARD] : []),
+  ];
 
   return (
     <section className="space-y-6">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import type { AdminModuleKey } from '@shared/types/index';
 import { apiFetch } from '../../core/apiClient';
 import { ThemeToggle } from '../../core/theme/ThemeToggle';
 import { useAdminAuth } from '../auth/AdminAuthContext';
@@ -12,11 +13,13 @@ interface BmModuleLink {
   section: 'Merchant Tools' | 'Administration';
   group: string;
   keywords: string;
+  module?: AdminModuleKey;
 }
 
 interface BmMenuGroup {
   group: string;
   to: string;
+  module?: AdminModuleKey;
   icon: (className: string) => ReactNode;
   items: BmModuleLink[];
 }
@@ -25,6 +28,7 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
   {
     group: 'Productos y Catálogos',
     to: '/admin/catalog',
+    module: 'catalog',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
@@ -58,6 +62,7 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
   {
     group: 'Clientes',
     to: '/admin/customers',
+    module: 'customers',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -93,6 +98,7 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
   {
     group: 'Contenido',
     to: '/admin/content',
+    module: 'cms',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -127,6 +133,7 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
   {
     group: 'Pedidos',
     to: '/admin/ordering',
+    module: 'orders',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
@@ -168,6 +175,7 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
   {
     group: 'Marketing Online',
     to: '/admin/marketing',
+    module: 'cms',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
@@ -201,6 +209,7 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
   {
     group: 'Preferencias del Sitio',
     to: '/admin/preferences',
+    module: 'settings',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <circle cx="12" cy="12" r="3" />
@@ -220,6 +229,7 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
   {
     group: 'Feedback y Tickets',
     to: '/admin/feedback',
+    module: 'orders',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -239,8 +249,40 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
 
 const ADMINISTRATION_GROUPS: BmMenuGroup[] = [
   {
+    group: 'Organización',
+    to: '/admin/organization/users',
+    module: 'users_roles',
+    icon: (cls) => (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    ),
+    items: [
+      {
+        to: '/admin/organization/users',
+        label: 'Usuarios',
+        section: 'Administration',
+        group: 'Organización',
+        keywords: 'usuarios users organizacion administradores promover permisos acceso bm',
+        module: 'users_roles',
+      },
+      {
+        to: '/admin/organization/roles',
+        label: 'Roles y Permisos',
+        section: 'Administration',
+        group: 'Organización',
+        keywords: 'roles permisos rbac super_admin store_admin merchandiser support organizacion',
+        module: 'users_roles',
+      },
+    ],
+  },
+  {
     group: 'Desarrollo del Sitio',
     to: '/admin/administration',
+    module: 'settings',
     icon: (cls) => (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <polyline points="16 18 22 12 16 6" />
@@ -254,6 +296,7 @@ const ADMINISTRATION_GROUPS: BmMenuGroup[] = [
         section: 'Administration',
         group: 'Desarrollo del Sitio',
         keywords: 'system object types desarrollo sitio atributos personalizados custom attributes schema',
+        module: 'settings',
       },
       {
         to: '/admin/system-objects/import-export',
@@ -261,6 +304,7 @@ const ADMINISTRATION_GROUPS: BmMenuGroup[] = [
         section: 'Administration',
         group: 'Desarrollo del Sitio',
         keywords: 'importar exportar system object types atributos json',
+        module: 'settings',
       },
     ],
   },
@@ -279,6 +323,7 @@ const ADMINISTRATION_GROUPS: BmMenuGroup[] = [
         section: 'Administration',
         group: 'Operaciones',
         keywords: 'operaciones configuracion general preferencias',
+        module: 'settings',
       },
     ],
   },
@@ -290,6 +335,7 @@ const DATA_REPLICATION_LINK: BmModuleLink = {
   section: 'Administration',
   group: 'Operaciones',
   keywords: 'data replication replicacion dev prod promote refresh sync sincronizacion storage',
+  module: 'replication',
 };
 
 type OpenDropdown = 'merchant' | 'admin' | null;
@@ -505,6 +551,20 @@ function resolveBreadcrumbs(pathname: string, tailLabel: string | null): Breadcr
       { label: 'Data Replication' },
     ];
   }
+  if (pathname === '/admin/organization/users') {
+    return [
+      { label: 'Administration', to: '/admin/administration' },
+      { label: 'Organización', to: '/admin/organization/users' },
+      { label: 'Usuarios' },
+    ];
+  }
+  if (pathname === '/admin/organization/roles') {
+    return [
+      { label: 'Administration', to: '/admin/administration' },
+      { label: 'Organización', to: '/admin/organization/users' },
+      { label: 'Roles y Permisos' },
+    ];
+  }
   if (pathname.startsWith('/admin/system-objects/')) {
     const objectName = pathname.slice('/admin/system-objects/'.length);
     return [
@@ -537,7 +597,15 @@ function AdminShell() {
   const searchRef = useRef<HTMLDivElement | null>(null);
   const menuLookupInputRef = useRef<HTMLInputElement | null>(null);
 
+  const canReadReplication = Boolean(
+    isSuperAdmin || adminUser?.permissions?.replication?.read
+  );
+
   useEffect(() => {
+    if (!canReadReplication) {
+      setReplicationEnabled(false);
+      return;
+    }
     let active = true;
     apiFetch<{ enabled?: boolean }>('/admin/replication/status', {
       headers: { 'x-tenant-slug': tenantSlug },
@@ -551,23 +619,47 @@ function AdminShell() {
     return () => {
       active = false;
     };
-  }, [tenantSlug]);
+  }, [tenantSlug, canReadReplication]);
+
+  const canReadModule = (mod?: AdminModuleKey): boolean => {
+    if (!mod) return true;
+    if (isSuperAdmin) return true;
+    return Boolean(adminUser?.permissions?.[mod]?.read);
+  };
+
+  const merchantToolsGroups = useMemo(() => {
+    return MERCHANT_TOOLS_GROUPS.filter((grp) => canReadModule(grp.module))
+      .map((grp) => ({
+        ...grp,
+        items: grp.items.filter((item) => canReadModule(item.module ?? grp.module)),
+      }))
+      .filter((grp) => grp.items.length > 0);
+  }, [adminUser, isSuperAdmin]);
 
   const administrationGroups = useMemo(() => {
-    if (!replicationEnabled) return ADMINISTRATION_GROUPS;
-    return ADMINISTRATION_GROUPS.map((grp) =>
-      grp.group === 'Operaciones'
-        ? { ...grp, items: [...grp.items, DATA_REPLICATION_LINK] }
-        : grp
-    );
-  }, [replicationEnabled]);
+    const withReplication = replicationEnabled
+      ? ADMINISTRATION_GROUPS.map((grp) =>
+          grp.group === 'Operaciones'
+            ? { ...grp, items: [...grp.items, DATA_REPLICATION_LINK] }
+            : grp
+        )
+      : ADMINISTRATION_GROUPS;
+
+    return withReplication
+      .filter((grp) => canReadModule(grp.module))
+      .map((grp) => ({
+        ...grp,
+        items: grp.items.filter((item) => canReadModule(item.module ?? grp.module)),
+      }))
+      .filter((grp) => grp.items.length > 0);
+  }, [replicationEnabled, adminUser, isSuperAdmin]);
 
   const allBmModules = useMemo(() => {
     return [
-      ...MERCHANT_TOOLS_GROUPS.flatMap((g) => g.items),
+      ...merchantToolsGroups.flatMap((g) => g.items),
       ...administrationGroups.flatMap((g) => g.items),
     ].filter((item, idx, arr) => arr.findIndex((other) => other.to === item.to) === idx);
-  }, [administrationGroups]);
+  }, [merchantToolsGroups, administrationGroups]);
 
   const isDevEnv = import.meta.env.DEV;
   const storefrontUrl = `/?tenant=${encodeURIComponent(tenantSlug)}`;
@@ -581,7 +673,7 @@ function AdminShell() {
     );
   }, [searchQuery, allBmModules]);
 
-  const activeGroups = openMenu === 'merchant' ? MERCHANT_TOOLS_GROUPS : administrationGroups;
+  const activeGroups = openMenu === 'merchant' ? merchantToolsGroups : administrationGroups;
 
   const filteredMenuGroups = useMemo(() => {
     const q = menuLookupQuery.trim().toLowerCase();
@@ -701,7 +793,13 @@ function AdminShell() {
                 >
                   <span className="max-w-[140px] truncate">{adminUser.email}</span>
                   <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-500/20 dark:text-sky-300">
-                    {isSuperAdmin ? 'Super Admin' : 'Store Admin'}
+                    {adminUser.role === 'super_admin'
+                      ? 'Super Admin'
+                      : adminUser.role === 'store_admin'
+                        ? 'Store Admin'
+                        : adminUser.role === 'merchandiser'
+                          ? 'Merchandiser'
+                          : 'Support'}
                   </span>
                 </span>
               )}
@@ -1084,7 +1182,7 @@ function AdminShell() {
                       Merchant Tools
                     </p>
                     <div className="space-y-3">
-                      {MERCHANT_TOOLS_GROUPS.map((col) => (
+                      {merchantToolsGroups.map((col) => (
                         <div key={col.group}>
                           <button
                             type="button"

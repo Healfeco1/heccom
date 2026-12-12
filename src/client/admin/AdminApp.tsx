@@ -1,10 +1,13 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import type { AdminModuleKey } from '@shared/types/index';
 import { AdminAuthProvider, useAdminAuth } from './auth/AdminAuthContext';
 import { AdminLayout } from './layout/AdminLayout';
 import { AdminTenantProvider } from './layout/AdminTenantContext';
 
 const AdminLoginPage = lazy(() => import('./auth/AdminLoginPage'));
+const AdminUsersPage = lazy(() => import('./organization/AdminUsersPage'));
+const AdminRolesPage = lazy(() => import('./organization/AdminRolesPage'));
 
 const AdminDashboardPage = lazy(() => import('./dashboard/AdminDashboardPage'));
 const AdminMerchantToolsHubPage = lazy(() => import('./dashboard/AdminMerchantToolsHubPage'));
@@ -59,6 +62,47 @@ function RequireAdminAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function RequireModulePermission({
+  module,
+  children,
+}: {
+  module: AdminModuleKey;
+  children: ReactNode;
+}) {
+  const { adminUser } = useAdminAuth();
+  const allowed =
+    adminUser?.role === 'super_admin' || Boolean(adminUser?.permissions?.[module]?.read);
+
+  if (!allowed) {
+    return (
+      <section className="rounded-xl border border-amber-300 bg-amber-50 p-6 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
+        <h1 className="text-base font-bold">Acceso restringido (403)</h1>
+        <p className="mt-1 text-xs">
+          Tu rol actual ({adminUser?.role}) no tiene permisos para consultar este módulo.
+        </p>
+      </section>
+    );
+  }
+  return <>{children}</>;
+}
+
+function AdminDefaultRedirect() {
+  const { adminUser } = useAdminAuth();
+  if (adminUser?.role === 'super_admin' || adminUser?.permissions?.settings?.read) {
+    return <Navigate to="preferences" replace />;
+  }
+  if (adminUser?.permissions?.catalog?.read) {
+    return <Navigate to="catalog/products" replace />;
+  }
+  if (adminUser?.permissions?.orders?.read) {
+    return <Navigate to="orders" replace />;
+  }
+  if (adminUser?.permissions?.customers?.read) {
+    return <Navigate to="customers" replace />;
+  }
+  return <Navigate to="dashboard" replace />;
+}
+
 export function AdminApp() {
   return (
     <AdminTenantProvider>
@@ -79,7 +123,7 @@ export function AdminApp() {
                 </RequireAdminAuth>
               }
             >
-          <Route index element={<Navigate to="preferences" replace />} />
+          <Route index element={<AdminDefaultRedirect />} />
           <Route path="dashboard" element={<AdminDashboardPage />} />
           <Route path="merchant-tools" element={<AdminMerchantToolsHubPage />} />
           <Route path="administration" element={<AdminAdministrationHubPage />} />
@@ -257,7 +301,32 @@ export function AdminApp() {
           <Route path="system-objects/:objectType" element={<AdminSystemObjectDetailPage />} />
 
           {/* Administration -> Operaciones -> Data Replication */}
-          <Route path="replication" element={<AdminDataReplicationPage />} />
+          <Route
+            path="replication"
+            element={
+              <RequireModulePermission module="replication">
+                <AdminDataReplicationPage />
+              </RequireModulePermission>
+            }
+          />
+
+          {/* Administration -> Organización -> Usuarios y Roles & Permisos */}
+          <Route
+            path="organization/users"
+            element={
+              <RequireModulePermission module="users_roles">
+                <AdminUsersPage />
+              </RequireModulePermission>
+            }
+          />
+          <Route
+            path="organization/roles"
+            element={
+              <RequireModulePermission module="users_roles">
+                <AdminRolesPage />
+              </RequireModulePermission>
+            }
+          />
 
           {/* Alias de compatibilidad */}
           <Route path="products" element={<Navigate to="../catalog/products" replace />} />
