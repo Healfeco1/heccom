@@ -1,5 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import {
+  validateEmailAddress,
+  validateFullName,
+  validatePhoneNumber,
+} from '../../shared/helpers/authValidation.js';
+import {
   findOrderForTracking,
   linkGuestOrdersToCustomer,
   listOrdersByCustomer,
@@ -79,19 +84,31 @@ export async function registerCustomer(req: Request, res: Response, next: NextFu
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const rawName = typeof body.name === 'string' ? body.name : '';
     const firstName = typeof body.firstName === 'string' ? body.firstName.trim() : '';
     const lastName = typeof body.lastName === 'string' ? body.lastName.trim() : '';
-    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const rawEmail = typeof body.email === 'string' ? body.email : '';
+    const rawPhone = typeof body.phone === 'string' ? body.phone : '';
     const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!email || !email.includes('@')) {
-      throw new AppError(400, 'INVALID_EMAIL', 'Ingresa un correo electrónico válido');
+    const fullNameCandidate = rawName.trim() || `${firstName} ${lastName}`.trim();
+    const nameCheck = validateFullName(fullNameCandidate);
+    if (!nameCheck.ok || !nameCheck.normalized) {
+      throw new AppError(400, 'INVALID_NAME', nameCheck.error || 'Ingresa un nombre válido');
     }
-    if (!name && !firstName) {
-      throw new AppError(400, 'NAME_REQUIRED', 'Ingresa tu nombre');
+
+    const emailCheck = validateEmailAddress(rawEmail);
+    if (!emailCheck.ok || !emailCheck.normalized) {
+      throw new AppError(400, 'INVALID_EMAIL', emailCheck.error || 'Ingresa un correo electrónico válido');
     }
+    const email = emailCheck.normalized;
+
+    const phoneCheck = validatePhoneNumber(rawPhone, { required: false });
+    if (!phoneCheck.ok) {
+      throw new AppError(400, 'INVALID_PHONE', phoneCheck.error || 'Teléfono inválido');
+    }
+    const phone = phoneCheck.normalized ?? '';
+
     const pwdCheck = validatePasswordPolicy(password);
     if (!pwdCheck.ok) {
       throw new AppError(400, 'WEAK_PASSWORD', pwdCheck.message || 'Contraseña demasiado débil');
@@ -108,7 +125,7 @@ export async function registerCustomer(req: Request, res: Response, next: NextFu
 
     const now = new Date().toISOString();
     const customer = await createCustomerDb(req.tenant.id, req.tenant.slug, {
-      name: name || `${firstName} ${lastName}`.trim(),
+      name: nameCheck.normalized,
       firstName: firstName || undefined,
       lastName: lastName || undefined,
       email,
