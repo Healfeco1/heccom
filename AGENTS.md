@@ -57,3 +57,21 @@ src/
   - `tenantResolver.ts`, `disImageHelper.ts`, esqueleto de `searchEngine.ts` (respetando `plp_page_size`) y `AppRouter.tsx` con aislamiento total de `/admin` mediante `React.lazy()`.
 - **Regla de aislamiento de bundles:** Ningún archivo bajo `src/client/core/` o `src/client/storefront/` debe importar estáticamente desde `src/client/admin/`.
 - **Regla de aislamiento de datos (RLS):** Toda tabla multi-tenant incluye `tenant_id NOT NULL` y políticas RLS basadas en `public.current_tenant_id()` / `public.is_tenant_admin(tenant_id)` / `public.is_tenant_owner(tenant_id)`.
+
+## 6. Auto-QA Obligatorio
+Esta regla aplica en **todas las tareas futuras, sin excepción**:
+
+1. **Nunca dar una tarea por terminada solo con `typecheck` y `build`.** Compilar no garantiza que funcione.
+2. **Probar realmente lo que se acaba de cambiar antes de responder:**
+   - **Lógica / helpers:** Ejecutar un script o test con casos válidos e inválidos (casos límite).
+   - **Backend / API:** Levantar el servidor local (si no está corriendo) y probar los endpoints modificados con peticiones HTTP reales (`curl` o script), verificando códigos de estado y respuestas.
+   - **Frontend / UI:** Si hay herramienta de navegador o Playwright disponible, abrir la vista modificada, probar el flujo completo y revisar que no haya errores en consola ni en red.
+3. **Higiene de datos:** Ejecutar pruebas **solo contra `dev`** (nunca contra `prod`) y eliminar cualquier registro de prueba creado durante el QA.
+4. **Ciclo de corrección:** Si alguna prueba falla, corregir el código y volver a probar hasta que todo pase.
+5. **Reporte obligatorio:** Incluir siempre al final de la respuesta una sección **"Resultados de Auto-QA"** con cada caso probado y su estado (`PASS` / `FAIL`).
+
+## 7. Regla de Migraciones de Base de Datos (Autorización Explícita)
+- **NUNCA** ejecutar `npm run db:migrate:dev` ni `npm run db:migrate:prod` sin **autorización explícita del usuario en ese mismo turno**.
+- **Siempre correr primero** `npm run db:status:dev` (o `npm run db:status:prod`), mostrar los archivos pendientes y preguntar textualmente:
+  > *"¿Me autorizas ejecutar [archivos] en [entorno]?"*
+- Para producción, `db:migrate:prod` exige además el flag `-- --confirm-prod`.

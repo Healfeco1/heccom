@@ -1,0 +1,17 @@
+---
+description: Auto-QA Obligatorio antes de dar por terminada cualquier tarea en Heccom
+alwaysApply: true
+---
+
+# Auto-QA Obligatorio
+
+Esta regla aplica en **todas las tareas futuras, sin excepción**:
+
+1. **Nunca dar una tarea por terminada solo con `typecheck` y `build`.** Compilar no garantiza que funcione.
+2. **Probar realmente lo que se acaba de cambiar antes de responder:**
+   - **Lógica / helpers:** Ejecutar un script o test con casos válidos e inválidos (casos límite).
+   - **Backend / API:** Levantar el servidor local (si no está corriendo) y probar los endpoints modificados con peticiones HTTP reales (`curl` o script), verificando códigos de estado y respuestas.
+   - **Frontend / UI:** Si hay herramienta de navegador o Playwright disponible, abrir la vista modificada, probar el flujo completo y revisar que no haya errores en consola ni en red.
+3. **Higiene de datos:** Ejecutar pruebas **solo contra `dev`** (nunca contra `prod`) y eliminar cualquier registro de prueba creado durante el QA.
+4. **Ciclo de corrección:** Si alguna prueba falla, corregir el código y volver a probar hasta que todo pase.
+5. **Reporte obligatorio:** Incluir siempre al final de la respuesta una sección **"Resultados de Auto-QA"** con cada caso probado y su estado (`PASS` / `FAIL`).

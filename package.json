@@ -11,6 +11,10 @@
     "build:server": "tsc -p tsconfig.server.json",
     "typecheck": "tsc --noEmit",
     "seed:generate": "tsx scripts/export-local-to-seed-sql.ts",
+    "db:status:dev": "tsx scripts/migrate.ts --env=dev --status",
+    "db:status:prod": "tsx scripts/migrate.ts --env=prod --status",
+    "db:migrate:dev": "tsx scripts/migrate.ts --env=dev",
+    "db:migrate:prod": "tsx scripts/migrate.ts --env=prod",
     "preview": "vite preview"
   },
   "dependencies": {

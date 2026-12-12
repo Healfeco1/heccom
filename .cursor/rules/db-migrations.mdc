@@ -1,0 +1,11 @@
+---
+description: Regla obligatoria de autorización explícita antes de ejecutar migraciones de base de datos
+alwaysApply: true
+---
+
+# Migraciones de Base de Datos (Autorización Explícita)
+
+- **NUNCA** ejecutar `npm run db:migrate:dev` ni `npm run db:migrate:prod` sin autorización explícita del usuario en ese turno.
+- **Siempre** correr primero `npm run db:status:dev` (y/o `npm run db:status:prod`) para listar las migraciones aplicadas y pendientes, y luego preguntar:
+  > "¿Me autorizas ejecutar [archivos] en [entorno]?"
+- En producción, `db:migrate:prod` exige el flag `-- --confirm-prod` además de la autorización explícita del usuario.
