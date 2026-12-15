@@ -539,7 +539,7 @@ export function LoginPage() {
                 required
                 value={trackOrderNumber}
                 onChange={(e) => setTrackOrderNumber(e.target.value)}
-                placeholder="Ej. ORD-2026-4293"
+                placeholder="Ej. 00000001"
                 className={INPUT_CLASS}
               />
             </label>

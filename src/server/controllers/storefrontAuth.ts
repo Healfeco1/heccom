@@ -28,6 +28,7 @@ import {
   toPublicCustomer,
   verifyPassword,
 } from '../db/customerStore.js';
+import { getSupabaseAdminClient } from '../db/supabaseClient.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import {
   clearSessionCookie,
@@ -377,6 +378,40 @@ export async function updateAccountMe(req: Request, res: Response, next: NextFun
 export async function getAccountOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { tenant, customer } = await requireAuthenticatedCustomer(req, res);
+    const supabase = getSupabaseAdminClient();
+    if (supabase) {
+      const { data: rows, error } = await supabase
+        .from('orders')
+        .select(
+          'id, order_number, status, payment_status, payment_method, fulfillment_method, currency, subtotal_cents, discount_cents, shipping_cents, total_cents, review_token, created_at, order_items(id, product_id, sku, product_name, quantity, unit_price_cents, line_total_cents)'
+        )
+        .eq('tenant_id', tenant.id)
+        .or(`customer_id.eq.${customer.id},customer_email.ilike.${customer.email}`)
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (!error && rows) {
+        const orders = (rows as Array<Record<string, unknown>>).map((o) => ({
+          id: String(o.id),
+          order_number: String(o.order_number),
+          status: String(o.status),
+          payment_status: String(o.payment_status),
+          payment_method: String(o.payment_method),
+          fulfillment_method: String(o.fulfillment_method),
+          currency: String(o.currency ?? 'MXN'),
+          subtotal_cents: Number(o.subtotal_cents ?? 0),
+          discount_cents: Number(o.discount_cents ?? 0),
+          shipping_cents: Number(o.shipping_cents ?? 0),
+          total_cents: Number(o.total_cents ?? 0),
+          review_token: o.review_token ? String(o.review_token) : null,
+          created_at: String(o.created_at),
+          items: Array.isArray(o.order_items) ? o.order_items : [],
+        }));
+        res.json({ orders });
+        return;
+      }
+    }
+
     const orders = listOrdersByCustomer(tenant.id, customer.id, customer.email);
     res.json({ orders });
   } catch (error) {

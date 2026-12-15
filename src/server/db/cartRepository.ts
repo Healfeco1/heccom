@@ -59,7 +59,9 @@ export async function getActiveCart(
 
   const { data: existingCart, error: cartErr } = await supabase
     .from('carts')
-    .select('id, tenant_id, session_token, applied_coupons, fulfillment_method')
+    .select(
+      'id, tenant_id, session_token, applied_coupons, fulfillment_method, cart_items(id, product_id, quantity, created_at)'
+    )
     .eq('tenant_id', tenantId)
     .eq('session_token', sessionToken)
     .eq('status', 'active')
@@ -69,7 +71,39 @@ export async function getActiveCart(
     throw new AppError(500, 'CART_LOAD_FAILED', 'Error al cargar el carrito', cartErr.message);
   }
 
-  let cartRow = existingCart;
+  if (existingCart) {
+    const embeddedItems = Array.isArray(existingCart.cart_items)
+      ? ([...existingCart.cart_items] as Array<{
+          id: string;
+          product_id: string;
+          quantity: number;
+          created_at?: string;
+        }>).sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
+      : [];
+
+    return {
+      id: existingCart.id,
+      tenantId: existingCart.tenant_id,
+      sessionToken: existingCart.session_token,
+      appliedCoupons: Array.isArray(existingCart.applied_coupons)
+        ? (existingCart.applied_coupons as string[])
+        : [],
+      fulfillmentMethod: (existingCart.fulfillment_method ?? null) as FulfillmentMethod | null,
+      items: embeddedItems.map((row) => ({
+        id: row.id,
+        productId: row.product_id,
+        quantity: Number(row.quantity),
+      })),
+    };
+  }
+
+  let cartRow: {
+    id: string;
+    tenant_id: string;
+    session_token: string;
+    applied_coupons: unknown;
+    fulfillment_method: unknown;
+  } | null = null;
   if (!cartRow) {
     const { data: inserted, error: insertErr } = await supabase
       .from('carts')
@@ -82,23 +116,63 @@ export async function getActiveCart(
       .select('id, tenant_id, session_token, applied_coupons, fulfillment_method')
       .single();
 
-    if (insertErr || !inserted) {
-      throw new AppError(500, 'CART_CREATE_FAILED', 'Error al inicializar el carrito', insertErr?.message);
+    if (insertErr && insertErr.code === '23505') {
+      // Ya existe una fila con (tenant_id, session_token): puede ser race condition o un carrito ya convertido/cerrado
+      const { data: conflicting } = await supabase
+        .from('carts')
+        .select('id, tenant_id, session_token, applied_coupons, fulfillment_method, status')
+        .eq('tenant_id', tenantId)
+        .eq('session_token', sessionToken)
+        .maybeSingle();
+
+      if (conflicting && conflicting.status === 'active') {
+        cartRow = conflicting;
+      } else {
+        if (conflicting) {
+          // Archivar el session_token del carrito ya convertido/cerrado para permitir un nuevo carrito activo
+          await supabase
+            .from('carts')
+            .update({
+              session_token: `archived:${conflicting.id}:${sessionToken}`.slice(0, 250),
+            })
+            .eq('tenant_id', tenantId)
+            .eq('id', conflicting.id);
+        }
+
+        const { data: retried, error: retryErr } = await supabase
+          .from('carts')
+          .insert({
+            tenant_id: tenantId,
+            session_token: sessionToken,
+            applied_coupons: [],
+            status: 'active',
+          })
+          .select('id, tenant_id, session_token, applied_coupons, fulfillment_method')
+          .single();
+
+        if (retryErr || !retried) {
+          throw new AppError(
+            500,
+            'CART_CREATE_FAILED',
+            'Error al inicializar el carrito',
+            retryErr?.message
+          );
+        }
+        cartRow = retried;
+      }
+    } else if (insertErr || !inserted) {
+      throw new AppError(
+        500,
+        'CART_CREATE_FAILED',
+        'Error al inicializar el carrito',
+        insertErr?.message
+      );
+    } else {
+      cartRow = inserted;
     }
-    cartRow = inserted;
   }
 
-  const { data: itemRows, error: itemsErr } = await supabase
-    .from('cart_items')
-    .select('id, product_id, quantity')
-    .eq('tenant_id', tenantId)
-    .eq('cart_id', cartRow.id)
-    .order('created_at', { ascending: true });
-
-  if (itemsErr) {
-    throw new AppError(500, 'CART_ITEMS_LOAD_FAILED', 'Error al cargar los productos del carrito', itemsErr.message);
-  }
-
+  // Carrito recién creado: no requiere consulta extra a cart_items
   return {
     id: cartRow.id,
     tenantId: cartRow.tenant_id,
@@ -107,11 +181,7 @@ export async function getActiveCart(
       ? (cartRow.applied_coupons as string[])
       : [],
     fulfillmentMethod: (cartRow.fulfillment_method ?? null) as FulfillmentMethod | null,
-    items: (itemRows ?? []).map((row) => ({
-      id: row.id,
-      productId: row.product_id,
-      quantity: Number(row.quantity),
-    })),
+    items: [],
   };
 }
 
@@ -196,7 +266,77 @@ export async function saveCartCoupons(
   return { ...cart, appliedCoupons: unique };
 }
 
+const inFlightCheckoutCarts = new Set<string>();
+
+/**
+ * Bloquea y convierte el carrito de forma atómica ANTES de descontar stock o crear la orden.
+ * Impide race conditions por doble clic simultáneo en /api/checkout/place-order.
+ */
+export async function claimCartForCheckout(cart: StoredCart): Promise<boolean> {
+  const lockKey = `${cart.tenantId}:${cart.id}`;
+  if (inFlightCheckoutCarts.has(lockKey)) {
+    return false;
+  }
+  inFlightCheckoutCarts.add(lockKey);
+
+  try {
+    if (isMockDataMode()) {
+      return cart.items.length > 0;
+    }
+
+    const supabase = getSupabaseAdminClient();
+    if (!supabase) return true;
+
+    const convertedToken = `converted:${cart.id}:${cart.sessionToken}`.slice(0, 250);
+    const { data, error } = await supabase
+      .from('carts')
+      .update({
+        status: 'converted',
+        session_token: convertedToken,
+      })
+      .eq('tenant_id', cart.tenantId)
+      .eq('id', cart.id)
+      .eq('status', 'active')
+      .select('id')
+      .maybeSingle();
+
+    if (error || !data) {
+      inFlightCheckoutCarts.delete(lockKey);
+      return false;
+    }
+
+    return true;
+  } catch (err) {
+    inFlightCheckoutCarts.delete(lockKey);
+    throw err;
+  }
+}
+
+/**
+ * Revierte el lock del carrito si falla la reserva de stock o la persistencia de la orden.
+ */
+export async function releaseCartFromCheckout(cart: StoredCart): Promise<void> {
+  const lockKey = `${cart.tenantId}:${cart.id}`;
+  inFlightCheckoutCarts.delete(lockKey);
+
+  if (isMockDataMode()) return;
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return;
+
+  await supabase
+    .from('carts')
+    .update({
+      status: 'active',
+      session_token: cart.sessionToken,
+    })
+    .eq('tenant_id', cart.tenantId)
+    .eq('id', cart.id);
+}
+
 export async function clearCartAfterCheckout(cart: StoredCart): Promise<void> {
+  const lockKey = `${cart.tenantId}:${cart.id}`;
+  inFlightCheckoutCarts.delete(lockKey);
+
   if (isMockDataMode()) {
     cart.items = [];
     cart.appliedCoupons = [];
@@ -215,7 +355,11 @@ export async function clearCartAfterCheckout(cart: StoredCart): Promise<void> {
 
   await supabase
     .from('carts')
-    .update({ applied_coupons: [], status: 'converted' })
+    .update({
+      applied_coupons: [],
+      status: 'converted',
+      session_token: `converted:${cart.id}:${cart.sessionToken}`.slice(0, 250),
+    })
     .eq('tenant_id', cart.tenantId)
     .eq('id', cart.id);
 }
@@ -360,8 +504,44 @@ export function findOrderForTracking(
   );
 }
 
-export function generateOrderNumber(): string {
-  const year = new Date().getFullYear();
-  const suffix = Math.floor(1000 + Math.random() * 9000);
-  return `ORD-${year}-${suffix}`;
+const mockOrderSeqByTenant = new Map<string, number>();
+
+/**
+ * Genera el siguiente número de orden consecutivo atómico para el tenant
+ * llamando al RPC `public.next_order_number(p_tenant_id)` en Supabase.
+ * Formato: `ORD-YYYY-000001`, `ORD-YYYY-000002`, etc.
+ */
+export async function generateOrderNumber(tenantId: string): Promise<string> {
+  if (!isMockDataMode()) {
+    const supabase = getSupabaseAdminClient();
+    if (!supabase) {
+      throw new AppError(
+        503,
+        'DATABASE_NOT_CONFIGURED',
+        'Supabase no está configurado para generar el consecutivo de orden'
+      );
+    }
+
+    const { data, error } = await supabase.rpc('next_order_number', {
+      p_tenant_id: tenantId,
+    });
+
+    if (error || typeof data !== 'string' || !data.trim()) {
+      console.error('[CartRepo] Error en RPC next_order_number:', error);
+      throw new AppError(
+        500,
+        'ORDER_NUMBER_FAILED',
+        'No se pudo generar el consecutivo de la orden',
+        error?.message
+      );
+    }
+
+    return data.trim();
+  }
+
+  // Fallback consecutivo en memoria solo para DEV_MOCK_TENANT=true
+  const next = (mockOrderSeqByTenant.get(tenantId) ?? 0) + 1;
+  mockOrderSeqByTenant.set(tenantId, next);
+  const year = new Date().getUTCFullYear();
+  return `ORD-${year}-${String(next).padStart(6, '0')}`;
 }

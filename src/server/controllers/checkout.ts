@@ -10,10 +10,12 @@ import type {
   ShippingAddress,
 } from '../../shared/types/index.js';
 import {
+  claimCartForCheckout,
   clearCartAfterCheckout,
   generateOrderNumber,
   getActiveCart,
   persistOrder,
+  releaseCartFromCheckout,
 } from '../db/cartRepository.js';
 import {
   findCustomerByEmail,
@@ -24,6 +26,7 @@ import { inventoryEngine } from '../engines/inventoryEngine.js';
 import { notificationEngine } from '../engines/notificationEngine.js';
 import { loadCatalogIndex } from '../engines/productEngine.js';
 import { promoEngine } from '../engines/promoEngine.js';
+import { invalidateDashboardCache } from './admin/dashboard.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import { buildCartViewModel } from '../models/cartModel.js';
 import { formatCurrency } from '../models/productTileModel.js';
@@ -116,7 +119,7 @@ function validatePayload(body: unknown): PlaceOrderPayload {
 
 /**
  * POST /api/checkout/place-order — Equivalente SFRA CheckoutServices-PlaceOrder.
- * Crea orden `pending_payment` (`ORD-YYYY-XXXX`), descuenta stock ATS atómicamente,
+ * Crea orden `pending_payment` (`ORD-YYYY-000001`), descuenta stock ATS atómicamente,
  * limpia carrito y retorna el enlace prellenado de WhatsApp + datos bancarios si aplica.
  */
 export async function placeOrder(
@@ -156,6 +159,16 @@ export async function placeOrder(
       throw new AppError(400, 'CART_EMPTY', 'Tu carrito está vacío');
     }
 
+    // 0. Bloquear/convertir el carrito de forma atómica ANTES de descontar stock o crear orden
+    const claimed = await claimCartForCheckout(cart);
+    if (!claimed) {
+      throw new AppError(
+        409,
+        'CHECKOUT_IN_PROGRESS',
+        'Tu pedido ya se está procesando o este carrito ya fue confirmado.'
+      );
+    }
+
     // 1. Descontar stock ATS de forma atómica
     const stockLines = cartView.items.map((item) => ({
       productId: item.productId,
@@ -163,11 +176,23 @@ export async function placeOrder(
       name: item.name,
       quantity: item.quantity,
     }));
-    await inventoryEngine.reserveStockBatch(tenantId, stockLines);
+    try {
+      await inventoryEngine.reserveStockBatch(tenantId, stockLines);
+    } catch (error) {
+      await releaseCartFromCheckout(cart).catch(() => undefined);
+      throw error;
+    }
 
     const now = new Date().toISOString();
     const orderId = randomUUID();
-    const orderNumber = generateOrderNumber();
+    let orderNumber: string;
+    try {
+      orderNumber = await generateOrderNumber(tenantId);
+    } catch (error) {
+      await inventoryEngine.releaseStockBatch(tenantId, stockLines).catch(() => undefined);
+      await releaseCartFromCheckout(cart).catch(() => undefined);
+      throw error;
+    }
 
     const orderItems: OrderItem[] = cartView.items.map((item) => ({
       id: randomUUID(),
@@ -209,12 +234,13 @@ export async function placeOrder(
       items: orderItems,
     };
 
-    // 2. Persistir orden + snapshot inmutable en order_items (si falla, liberar stock)
+    // 2. Persistir orden + snapshot inmutable en order_items (si falla, liberar stock y carrito)
     let savedOrder: Order;
     try {
       savedOrder = await persistOrder(orderDraft, orderItems);
     } catch (error) {
       await inventoryEngine.releaseStockBatch(tenantId, stockLines).catch(() => undefined);
+      await releaseCartFromCheckout(cart).catch(() => undefined);
       throw error;
     }
 
@@ -268,11 +294,16 @@ export async function placeOrder(
       ? notificationEngine.buildWhatsAppOrderUrl(settings.whatsapp_phone, whatsappMessage)
       : null;
 
-    await notificationEngine.notifyNewOrder({
-      tenant,
-      settings,
-      order: savedOrder,
-    });
+    // Notificación no bloqueante (fire-and-forget) para reducir latencia del checkout
+    void notificationEngine
+      .notifyNewOrder({
+        tenant,
+        settings,
+        order: savedOrder,
+      })
+      .catch((err) => {
+        console.error('[Checkout] Error en notificación de nuevo pedido:', err);
+      });
 
     const currency = settings.currency;
     const locale = settings.locale;
@@ -296,6 +327,8 @@ export async function placeOrder(
             findCustomerByEmail(tenant.slug, savedOrder.customer_email))
       ),
     };
+
+    invalidateDashboardCache(tenant.id);
 
     res.status(201).json(result);
   } catch (error) {

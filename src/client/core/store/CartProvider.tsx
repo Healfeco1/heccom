@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CartViewModel, MiniCartViewModel } from '@shared/types/index';
-import { apiFetch, isAbortError } from '../apiClient';
+import { apiFetch, isAbortError, resetCartSessionToken } from '../apiClient';
 import { CartContext, useTenant, type CartToast } from './index';
 
 const TOAST_DURATION_MS = 3500;
@@ -92,6 +92,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setRefreshTick((t) => t + 1);
   }, []);
 
+  const resetCartAfterOrder = useCallback(() => {
+    resetCartSessionToken(tenant?.slug);
+    setMiniCartOpen(false);
+    setItemCount(0);
+    setRefreshTick((t) => t + 1);
+  }, [tenant?.slug]);
+
   const removeItem = useCallback(async (productId: string) => {
     const response = await apiFetch<{ cart: CartViewModel; miniCart: MiniCartViewModel }>(
       '/cart/update',
@@ -118,6 +125,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         showCartToast,
         dismissCartToast,
         syncCartCount,
+        resetCartAfterOrder,
         refreshCartCount,
         removeItem,
       }}

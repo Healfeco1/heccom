@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type {
   CartViewModel,
@@ -10,6 +10,7 @@ import type {
   ShippingAddress,
 } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
+import { trackPurchase } from '../../core/analytics';
 import { useCart, useTenant } from '../../core/store';
 import { useCustomerAuth } from '../../core/store/CustomerAuthProvider';
 
@@ -91,12 +92,13 @@ function saveGuestProfile(profile: StoredGuestProfile): void {
 
 export function CheckoutPage() {
   const { tenant } = useTenant();
-  const { syncCartCount } = useCart();
+  const { syncCartCount, resetCartAfterOrder } = useCart();
   const { customer, isAuthenticated, setSession, refreshCustomer } = useCustomerAuth();
 
   const [cart, setCart] = useState<CartViewModel | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<PlaceOrderResult | null>(null);
@@ -273,7 +275,8 @@ export function CheckoutPage() {
   };
 
   const handlePlaceOrder = async () => {
-    if (activeStep !== 'placeOrder' || submitting) return;
+    if (activeStep !== 'placeOrder' || submitting || submittingRef.current) return;
+    submittingRef.current = true;
     setError(null);
     setSubmitting(true);
 
@@ -312,7 +315,20 @@ export function CheckoutPage() {
       });
 
       setConfirmation(result);
-      syncCartCount(0);
+      trackPurchase({
+        orderNumber: result.order.order_number,
+        totalCents: result.order.total_cents,
+        currency: tenant?.currency,
+        items: cart?.items.map((it) => ({
+          id: it.productId,
+          sku: it.sku,
+          name: it.name,
+          priceCents: it.unitPriceCents,
+          quantity: it.quantity,
+        })),
+      });
+      setCart(null);
+      resetCartAfterOrder();
       if (isAuthenticated && (saveShippingAddress || saveBillingAddress)) {
         void refreshCustomer();
       }
@@ -320,6 +336,7 @@ export function CheckoutPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo confirmar tu pedido');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

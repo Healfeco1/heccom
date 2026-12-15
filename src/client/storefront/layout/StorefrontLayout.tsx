@@ -184,27 +184,6 @@ function StorefrontShell() {
           <nav className="ml-auto flex items-center gap-2.5 text-sm font-medium">
             <ThemeToggle />
 
-            {/* Acceso rápido a Business Manager (solo para store_admin y super_admin) */}
-            {canAccessBm && (
-              <Link
-                to={bmUrl}
-                title="Abrir Business Manager de esta tienda"
-                aria-label="Abrir Business Manager"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-700 transition hover:border-sky-500 hover:bg-sky-50 hover:text-sky-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-sky-400 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
-              >
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.9}
-                >
-                  <rect x="2" y="3" width="20" height="14" rx="2" />
-                  <path d="M8 21h8M12 17v4" />
-                </svg>
-              </Link>
-            )}
-
             {/* Botón discreto de Cuenta a la izquierda de Carrito */}
             {isAuthenticated && customer ? (
               <div className="relative">
@@ -250,6 +229,15 @@ function StorefrontShell() {
                     >
                       Mis direcciones
                     </Link>
+                    {canAccessBm && (
+                      <Link
+                        to={bmUrl}
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="block border-t border-neutral-100 px-3.5 py-2 font-semibold text-sky-700 hover:bg-sky-50 dark:border-white/10 dark:text-sky-400 dark:hover:bg-sky-500/10"
+                      >
+                        Business Manager
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
