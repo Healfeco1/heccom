@@ -15,6 +15,7 @@
     "db:status:prod": "tsx scripts/migrate.ts --env=prod --status",
     "db:migrate:dev": "tsx scripts/migrate.ts --env=dev",
     "db:migrate:prod": "tsx scripts/migrate.ts --env=prod",
+    "db:seed:dev:dashboard": "tsx scripts/seed-dev-dashboard.ts",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -522,8 +522,11 @@ function buildSeedReviews(
     rating: t.rating,
     title: t.title,
     comment: t.comment,
+    helpful_count: t.yes,
     helpful_yes: t.yes,
     helpful_no: t.no,
+    is_verified_purchase: true,
+    status: 'published' as const,
     created_at: new Date(now - t.daysAgo * 86_400_000).toISOString(),
   }));
 }
