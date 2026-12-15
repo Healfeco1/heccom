@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getDisImageProps } from '@shared/helpers/disImageHelper';
 import type { ProductTile } from '@shared/types/index';
+import { prefetchPublicGet } from '../../core/apiClient';
 
 export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; eager?: boolean }) {
   const [hoveredSwatchValue, setHoveredSwatchValue] = useState<string | null>(null);
@@ -29,11 +30,14 @@ export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; ea
     <article className="group flex flex-col">
         <Link
           to={`/p/${tile.slug}`}
+          onMouseEnter={() => prefetchPublicGet(`/product/${encodeURIComponent(tile.slug)}`)}
+          onFocus={() => prefetchPublicGet(`/product/${encodeURIComponent(tile.slug)}`)}
           className="relative block overflow-hidden rounded-xl bg-neutral-100 dark:bg-neutral-900"
         >
         <img
           {...primaryImage}
           height={primaryImage.width}
+          fetchPriority={eager ? 'high' : undefined}
           className={`aspect-square w-full object-cover transition duration-300 ${
             secondaryImage ? 'group-hover:opacity-0' : 'group-hover:scale-105'
           } ${outOfStock ? 'opacity-60' : ''}`}

@@ -47,6 +47,8 @@ export async function uploadToSupabaseStorage(params: {
   fileName: string;
   buffer: Buffer;
   contentType?: string;
+  exactFileName?: string;
+  registerAsset?: boolean;
 }): Promise<UploadedStorageFile | null> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) return null;
@@ -65,9 +67,13 @@ export async function uploadToSupabaseStorage(params: {
     .replace(/[^a-zA-Z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .toLowerCase();
-  const uniqueFileName = `${stem || 'archivo'}-${Date.now().toString(36)}-${crypto
-    .randomBytes(3)
-    .toString('hex')}${ext}`;
+  const isResponsivePdp = ext === '.webp' && stem.endsWith('-pdp');
+  const baseStem = isResponsivePdp ? stem.slice(0, -'-pdp'.length) : stem;
+  const uniqueFileName =
+    params.exactFileName ||
+    `${baseStem || 'archivo'}-${Date.now().toString(36)}-${crypto
+      .randomBytes(3)
+      .toString('hex')}${isResponsivePdp ? '-pdp' : ''}${ext}`;
   const storagePath = `${safeTenant}/${safeCategory}/${uniqueFileName}`;
   const mimeType = params.contentType || inferMimeType(uniqueFileName);
   const kind = inferMediaKind(uniqueFileName, mimeType);
@@ -76,6 +82,7 @@ export async function uploadToSupabaseStorage(params: {
     .from(bucket)
     .upload(storagePath, params.buffer, {
       contentType: mimeType,
+      cacheControl: '31536000',
       upsert: false,
     });
 
@@ -91,19 +98,21 @@ export async function uploadToSupabaseStorage(params: {
   const { data: pubData } = supabase.storage.from(bucket).getPublicUrl(storagePath);
   const publicUrl = pubData.publicUrl;
 
-  await supabase.from('media_assets').upsert(
-    {
-      tenant_id: params.tenantId,
-      folder: safeCategory,
-      file_name: uniqueFileName,
-      storage_path: storagePath,
-      public_url: publicUrl,
-      mime_type: mimeType,
-      kind,
-      size_bytes: params.buffer.length,
-    },
-    { onConflict: 'tenant_id,storage_path' }
-  );
+  if (params.registerAsset !== false) {
+    await supabase.from('media_assets').upsert(
+      {
+        tenant_id: params.tenantId,
+        folder: safeCategory,
+        file_name: uniqueFileName,
+        storage_path: storagePath,
+        public_url: publicUrl,
+        mime_type: mimeType,
+        kind,
+        size_bytes: params.buffer.length,
+      },
+      { onConflict: 'tenant_id,storage_path' }
+    );
+  }
 
   return {
     fileName: uniqueFileName,
@@ -123,7 +132,12 @@ export async function deleteFromSupabaseStorage(
   if (!supabase) return false;
 
   const bucket = getStorageBucketName();
-  const { error } = await supabase.storage.from(bucket).remove([storagePath]);
+  const pathsToRemove = [storagePath];
+  if (storagePath.endsWith('-pdp.webp')) {
+    const prefix = storagePath.slice(0, -'-pdp.webp'.length);
+    pathsToRemove.push(`${prefix}-card.webp`, `${prefix}-thumb.webp`);
+  }
+  const { error } = await supabase.storage.from(bucket).remove(pathsToRemove);
   if (error) {
     throw new AppError(502, 'STORAGE_DELETE_FAILED', 'No se pudo eliminar el archivo de Storage', error.message);
   }

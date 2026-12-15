@@ -18,6 +18,7 @@ import {
   validateServerEnv,
 } from './db/supabaseClient.js';
 import { cacheControl } from './middlewares/cacheControl.js';
+import { httpCompression } from './middlewares/compression.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { authRateLimiter } from './middlewares/rateLimit.js';
 import { securityHeaders } from './middlewares/securityHeaders.js';
@@ -33,6 +34,7 @@ export function createApp() {
   app.disable('x-powered-by');
   app.use(securityHeaders);
   app.use(cors({ origin: true, credentials: true }));
+  app.use(httpCompression());
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', async (_req, res) => {
@@ -67,22 +69,42 @@ export function createApp() {
   const apiRouter = Router();
   apiRouter.use(tenantResolver);
 
-  apiRouter.get('/tenant', cacheControl({ maxAgeSeconds: 0, isPrivate: true }), getPublicTenant);
+  apiRouter.get(
+    '/tenant',
+    cacheControl({
+      maxAgeSeconds: 30,
+      sMaxAgeSeconds: 300,
+      staleWhileRevalidateSeconds: 600,
+    }),
+    getPublicTenant
+  );
 
   // Endpoints equivalentes SFRA — Search
   apiRouter.get(
     '/search/show',
-    cacheControl({ maxAgeSeconds: 30, staleWhileRevalidateSeconds: 60 }),
+    cacheControl({
+      maxAgeSeconds: 30,
+      sMaxAgeSeconds: 180,
+      staleWhileRevalidateSeconds: 600,
+    }),
     searchController.show
   );
   apiRouter.get(
     '/search/grid',
-    cacheControl({ maxAgeSeconds: 30, staleWhileRevalidateSeconds: 60 }),
+    cacheControl({
+      maxAgeSeconds: 30,
+      sMaxAgeSeconds: 180,
+      staleWhileRevalidateSeconds: 600,
+    }),
     searchController.grid
   );
   apiRouter.get(
     '/search/suggestions',
-    cacheControl({ maxAgeSeconds: 30 }),
+    cacheControl({
+      maxAgeSeconds: 30,
+      sMaxAgeSeconds: 180,
+      staleWhileRevalidateSeconds: 300,
+    }),
     searchController.suggestions
   );
 
@@ -90,13 +112,39 @@ export function createApp() {
   apiRouter.get('/product/variation', productController.variation);
   apiRouter.get(
     '/product/:slug/recommendations',
-    cacheControl({ maxAgeSeconds: 60 }),
+    cacheControl({
+      maxAgeSeconds: 60,
+      sMaxAgeSeconds: 300,
+      staleWhileRevalidateSeconds: 600,
+    }),
     productController.recommendations
   );
-  apiRouter.get('/product/:slug', productController.show);
+  apiRouter.get(
+    '/product/:slug',
+    cacheControl({
+      maxAgeSeconds: 60,
+      sMaxAgeSeconds: 300,
+      staleWhileRevalidateSeconds: 600,
+    }),
+    productController.show
+  );
 
-  // Opiniones de clientes (tienda y producto)
-  apiRouter.get('/reviews', cacheControl({ maxAgeSeconds: 30 }), reviewsController.getReviews);
+  // Opiniones de clientes (tienda, producto e invitación verificada por compra)
+  apiRouter.get(
+    '/reviews',
+    cacheControl({
+      maxAgeSeconds: 30,
+      sMaxAgeSeconds: 120,
+      staleWhileRevalidateSeconds: 300,
+    }),
+    reviewsController.getReviews
+  );
+  apiRouter.get(
+    '/reviews/invite/:token',
+    cacheControl({ maxAgeSeconds: 0, isPrivate: true }),
+    reviewsController.getReviewInvite
+  );
+  apiRouter.post('/reviews/invite/:token', reviewsController.submitReviewInvite);
   apiRouter.post('/reviews/:id/helpful', reviewsController.voteHelpful);
 
   // Content Assets / Slots públicos

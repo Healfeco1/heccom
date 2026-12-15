@@ -107,6 +107,7 @@ async function readDirectoryItems(
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name).toLowerCase();
       if (!ALLOWED_EXTENSIONS.has(ext)) continue;
+      if (entry.name.endsWith('-card.webp') || entry.name.endsWith('-thumb.webp')) continue;
       const stat = await fs.stat(fullPath);
       files.push({
         name: entry.name,
@@ -236,7 +237,11 @@ export async function uploadMediaFiles(
     const tenantSlug = req.tenant.slug;
     const body = (req.body ?? {}) as {
       folder?: string;
-      files?: Array<{ name?: string; contentBase64?: string }>;
+      files?: Array<{
+        name?: string;
+        contentBase64?: string;
+        variants?: Array<{ suffix?: 'card' | 'thumb'; contentBase64?: string }>;
+      }>;
     };
 
     const folder = sanitizeRelativeFolder(body.folder);
@@ -277,6 +282,31 @@ export async function uploadMediaFiles(
           buffer,
         });
         if (stored) {
+          // Subir variantes responsivas (-card.webp, -thumb.webp) en paralelo si existen
+          const variants = Array.isArray(item.variants) ? item.variants : [];
+          if (variants.length > 0 && stored.fileName.endsWith('-pdp.webp')) {
+            const basePrefix = stored.fileName.slice(0, -'-pdp.webp'.length);
+            await Promise.all(
+              variants
+                .filter((v) => (v.suffix === 'card' || v.suffix === 'thumb') && v.contentBase64)
+                .map((v) => {
+                  const vB64 = String(v.contentBase64 ?? '').replace(/^data:[^;]+;base64,/, '');
+                  if (!vB64) return Promise.resolve(null);
+                  const vBuffer = Buffer.from(vB64, 'base64');
+                  return uploadToSupabaseStorage({
+                    tenantId: req.tenantId!,
+                    tenantSlug,
+                    category: folder || 'media',
+                    fileName: `${basePrefix}-${v.suffix}.webp`,
+                    exactFileName: `${basePrefix}-${v.suffix}.webp`,
+                    buffer: vBuffer,
+                    contentType: 'image/webp',
+                    registerAsset: false,
+                  }).catch(() => null);
+                })
+            );
+          }
+
           uploaded.push({
             name: stored.fileName,
             path: stored.storagePath,
@@ -295,11 +325,28 @@ export async function uploadMediaFiles(
       if (await exists(targetFile)) {
         const ext = path.extname(safeName);
         const stem = path.basename(safeName, ext);
-        finalName = `${stem}-${Date.now().toString(36)}${ext}`;
+        const isPdp = ext.toLowerCase() === '.webp' && stem.endsWith('-pdp');
+        const cleanStem = isPdp ? stem.slice(0, -'-pdp'.length) : stem;
+        finalName = `${cleanStem}-${Date.now().toString(36)}${isPdp ? '-pdp' : ''}${ext}`;
         targetFile = assertInside(uploadsRoot, path.join(targetDir, finalName));
       }
 
       await fs.writeFile(targetFile, buffer);
+      // Guardar variantes responsivas hermanas en disco local si aplican
+      const variants = Array.isArray(item.variants) ? item.variants : [];
+      if (variants.length > 0 && finalName.endsWith('-pdp.webp')) {
+        const basePrefix = finalName.slice(0, -'-pdp.webp'.length);
+        await Promise.all(
+          variants
+            .filter((v) => (v.suffix === 'card' || v.suffix === 'thumb') && v.contentBase64)
+            .map(async (v) => {
+              const vB64 = String(v.contentBase64 ?? '').replace(/^data:[^;]+;base64,/, '');
+              if (!vB64) return;
+              const vFile = assertInside(uploadsRoot, path.join(targetDir, `${basePrefix}-${v.suffix}.webp`));
+              await fs.writeFile(vFile, Buffer.from(vB64, 'base64'));
+            })
+        );
+      }
       const stat = await fs.stat(targetFile);
       const relPath = folder ? `${folder}/${finalName}` : finalName;
       const publicUrl = folder

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import { getDisImageUrl } from '@shared/helpers/disImageHelper';
 import { apiFetch, isAbortError } from '../../core/apiClient';
 import { useAdminTenant } from '../layout/AdminTenantContext';
+import { optimizeImageForUpload } from '../helpers/imageOptimizer';
 
 export interface MediaFolderItem {
   name: string;
@@ -36,15 +37,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error(`No se pudo leer ${file.name}`));
-    reader.readAsDataURL(file);
-  });
 }
 
 export function MediaBrowserPanel({ mode, onPickFile, compact = false }: MediaBrowserPanelProps) {
@@ -127,10 +119,21 @@ export function MediaBrowserPanel({ mode, onPickFile, compact = false }: MediaBr
     setError(null);
     try {
       const encoded = await Promise.all(
-        arr.map(async (f) => ({
-          name: f.name,
-          contentBase64: await fileToBase64(f),
-        }))
+        arr.map(async (f) => {
+          const optimized = await optimizeImageForUpload(f);
+          return {
+            name: optimized.name,
+            contentBase64: optimized.contentBase64,
+            ...(optimized.variants
+              ? {
+                  variants: optimized.variants.map((v) => ({
+                    suffix: v.suffix,
+                    contentBase64: v.contentBase64,
+                  })),
+                }
+              : {}),
+          };
+        })
       );
       await apiFetch<{ uploaded: MediaFileItem[] }>('/admin/media/upload', {
         method: 'POST',

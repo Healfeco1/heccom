@@ -7,6 +7,29 @@ const SF_LAST_EMAIL_KEY = 'heccom_sf_last_email';
 const DEFAULT_LOCAL_TENANT =
   import.meta.env.VITE_DEFAULT_TENANT?.trim().toLowerCase() || 'probiosaludable';
 
+// Deduplicación de GET públicos en vuelo + micro-caché de 15s (evita doble fetch en StrictMode y waterfalls)
+const PUBLIC_GET_CACHE_TTL_MS = 15_000;
+const publicGetCache = new Map<string, { data: unknown; expiresAt: number }>();
+const inFlightPublicGets = new Map<string, Promise<unknown>>();
+
+function isCacheablePublicPath(normalizedPath: string): boolean {
+  return (
+    normalizedPath === '/tenant' ||
+    normalizedPath.startsWith('/search/') ||
+    normalizedPath.startsWith('/product/') ||
+    normalizedPath === '/reviews'
+  );
+}
+
+export function invalidatePublicApiCache(): void {
+  publicGetCache.clear();
+}
+
+export function prefetchPublicGet(path: string): void {
+  if (typeof window === 'undefined') return;
+  void apiFetch(path, { method: 'GET' }).catch(() => undefined);
+}
+
 function isLocalOrSharedHostname(hostname: string): boolean {
   return (
     hostname === 'localhost' ||
@@ -73,6 +96,22 @@ export function getCartSessionToken(explicitTenantSlug?: string): string | null 
     window.localStorage.setItem(key, token);
   }
   return token;
+}
+
+export function resetCartSessionToken(explicitTenantSlug?: string): string | null {
+  if (typeof window === 'undefined') return null;
+  const tenantScope =
+    explicitTenantSlug?.trim().toLowerCase() ||
+    resolveDevTenantSlug() ||
+    window.location.hostname.toLowerCase() ||
+    'default';
+  const key = `${CART_SESSION_PREFIX}${tenantScope}`;
+  const nextToken =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `guest-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  window.localStorage.setItem(key, nextToken);
+  return nextToken;
 }
 
 export function getCustomerAuthToken(explicitTenantSlug?: string): string | null {
@@ -197,42 +236,80 @@ export async function apiFetch<T>(
     }
   }
 
-  const response = await fetch(url, {
-    ...fetchInit,
-    credentials: 'include',
-    headers,
-  });
+  const method = (fetchInit.method ?? 'GET').toUpperCase();
+  const isCacheableGet = method === 'GET' && isCacheablePublicPath(normalizedPath);
+  const publicCacheKey = isCacheableGet
+    ? `${headers.get('x-tenant-slug') ?? ''}|${url}`
+    : null;
 
-  if (!response.ok) {
-    const errorPayload = await response.json().catch(() => null);
-    const code: string | undefined = errorPayload?.error?.code;
-    const message = errorPayload?.error?.message || `Error HTTP ${response.status}`;
-
-    if (typeof window !== 'undefined') {
-      if (response.status === 403 && code === 'ACCOUNT_DISABLED') {
-        window.dispatchEvent(
-          new CustomEvent('heccom:account-disabled', {
-            detail: { scope: isAdminPath ? 'bm' : 'sf', message },
-          })
-        );
-      } else if (
-        isAdminPath &&
-        response.status === 401 &&
-        !normalizedPath.startsWith('/admin/auth/login') &&
-        !normalizedPath.startsWith('/admin/login')
-      ) {
-        setAdminAuthToken(null);
-        window.dispatchEvent(new CustomEvent('heccom:admin-unauthorized'));
-      }
+  if (publicCacheKey) {
+    const cached = publicGetCache.get(publicCacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T;
     }
-
-    const error = new Error(message) as Error & { status?: number; code?: string };
-    error.status = response.status;
-    error.code = code;
-    throw error;
+    const inFlight = inFlightPublicGets.get(publicCacheKey);
+    if (inFlight) {
+      return (await inFlight) as T;
+    }
   }
 
-  return (await response.json()) as T;
+  const executeFetch = async (): Promise<T> => {
+    const response = await fetch(url, {
+      ...fetchInit,
+      // No cancelar una petición deduplicada compartida por otro consumidor
+      signal: publicCacheKey ? undefined : fetchInit.signal,
+      credentials: 'include',
+      headers,
+    });
+
+    if (!response.ok) {
+      const errorPayload = await response.json().catch(() => null);
+      const code: string | undefined = errorPayload?.error?.code;
+      const message = errorPayload?.error?.message || `Error HTTP ${response.status}`;
+
+      if (typeof window !== 'undefined') {
+        if (response.status === 403 && code === 'ACCOUNT_DISABLED') {
+          window.dispatchEvent(
+            new CustomEvent('heccom:account-disabled', {
+              detail: { scope: isAdminPath ? 'bm' : 'sf', message },
+            })
+          );
+        } else if (
+          isAdminPath &&
+          response.status === 401 &&
+          !normalizedPath.startsWith('/admin/auth/login') &&
+          !normalizedPath.startsWith('/admin/login')
+        ) {
+          setAdminAuthToken(null);
+          window.dispatchEvent(new CustomEvent('heccom:admin-unauthorized'));
+        }
+      }
+
+      const error = new Error(message) as Error & { status?: number; code?: string };
+      error.status = response.status;
+      error.code = code;
+      throw error;
+    }
+
+    const parsed = (await response.json()) as T;
+    if (publicCacheKey) {
+      publicGetCache.set(publicCacheKey, {
+        data: parsed,
+        expiresAt: Date.now() + PUBLIC_GET_CACHE_TTL_MS,
+      });
+    }
+    return parsed;
+  };
+
+  if (publicCacheKey) {
+    const promise = executeFetch().finally(() => {
+      inFlightPublicGets.delete(publicCacheKey);
+    });
+    inFlightPublicGets.set(publicCacheKey, promise);
+    return (await promise) as T;
+  }
+
+  return executeFetch();
 }
 
 export function isAbortError(error: unknown): boolean {

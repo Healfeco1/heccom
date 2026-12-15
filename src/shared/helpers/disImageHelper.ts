@@ -37,10 +37,34 @@ export interface DisImageUrlOptions {
 
 export interface DisImageProps {
   src: string;
+  srcSet?: string;
+  sizes?: string;
   alt: string;
   width: number;
   loading: 'lazy' | 'eager';
   decoding: 'async' | 'sync' | 'auto';
+}
+
+const RESPONSIVE_PDP_PATTERN = /-pdp\.webp(?=(\?.*)?$)/i;
+
+const DIS_RESPONSIVE_SIZES: Record<DisImageProfileName, string> = {
+  thumb: '150px',
+  plp: '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 320px',
+  pdp: '(max-width: 768px) 100vw, 600px',
+};
+
+function mapResponsiveVariantUrl(url: string, profile: DisImageProfileName): string {
+  if (!RESPONSIVE_PDP_PATTERN.test(url)) return url;
+  if (profile === 'thumb') return url.replace(RESPONSIVE_PDP_PATTERN, '-thumb.webp');
+  if (profile === 'plp') return url.replace(RESPONSIVE_PDP_PATTERN, '-card.webp');
+  return url;
+}
+
+function buildResponsiveSrcSet(resolvedPdpUrl: string): string | undefined {
+  if (!RESPONSIVE_PDP_PATTERN.test(resolvedPdpUrl)) return undefined;
+  const thumbUrl = resolvedPdpUrl.replace(RESPONSIVE_PDP_PATTERN, '-thumb.webp');
+  const cardUrl = resolvedPdpUrl.replace(RESPONSIVE_PDP_PATTERN, '-card.webp');
+  return `${thumbUrl} 300w, ${cardUrl} 600w, ${resolvedPdpUrl} 1200w`;
 }
 
 const DEFAULT_PLACEHOLDER_SVG =
@@ -134,7 +158,8 @@ export function getDisImageUrl(
   // Activos locales estáticos servidos desde public/ (ej. /demo/... o /uploads/...)
   if (trimmed.startsWith('/demo/') || trimmed.startsWith('/uploads/')) {
     const baseUrl = readEnvValue('BASE_URL', 'BASE_URL') || '/';
-    return `${normalizeBaseUrl(baseUrl)}/${normalizePath(trimmed)}`;
+    const resolved = `${normalizeBaseUrl(baseUrl)}/${normalizePath(trimmed)}`;
+    return mapResponsiveVariantUrl(resolved, profile);
   }
 
   const profileConfig = DIS_PROFILES[profile];
@@ -156,7 +181,7 @@ export function getDisImageUrl(
       const parsed = new URL(trimmed);
       if (parsed.pathname.includes('/storage/v1/object/public/')) {
         if (!enableSupabaseTransform) {
-          return trimmed;
+          return mapResponsiveVariantUrl(trimmed, profile);
         }
         parsed.pathname = parsed.pathname.replace(
           '/storage/v1/object/public/',
@@ -198,7 +223,10 @@ export function getDisImageUrl(
   const base = normalizeBaseUrl(supabaseUrl);
   const cleanPath = normalizePath(trimmed);
   if (!enableSupabaseTransform) {
-    return `${base}/storage/v1/object/public/${bucket}/${cleanPath}`;
+    return mapResponsiveVariantUrl(
+      `${base}/storage/v1/object/public/${bucket}/${cleanPath}`,
+      profile
+    );
   }
   return `${base}/storage/v1/render/image/public/${bucket}/${cleanPath}?${params.toString()}`;
 }
@@ -213,9 +241,16 @@ export function getDisImageProps(
   overrides: Partial<Omit<DisImageProps, 'src' | 'width'>> & DisImageUrlOptions = {}
 ): DisImageProps {
   const { loading = 'lazy', decoding = 'async', supabaseUrl, bucket, quality, resize } = overrides;
+  const urlOpts = { supabaseUrl, bucket, quality, resize };
+  const src = getDisImageUrl(imagePath, profile, urlOpts);
+  const pdpUrl = getDisImageUrl(imagePath, 'pdp', urlOpts);
+  const srcSet = overrides.srcSet ?? buildResponsiveSrcSet(pdpUrl);
+  const sizes = srcSet ? overrides.sizes ?? DIS_RESPONSIVE_SIZES[profile] : overrides.sizes;
 
   return {
-    src: getDisImageUrl(imagePath, profile, { supabaseUrl, bucket, quality, resize }),
+    src,
+    ...(srcSet ? { srcSet } : {}),
+    ...(sizes ? { sizes } : {}),
     alt,
     width: DIS_PROFILES[profile].width,
     loading,
