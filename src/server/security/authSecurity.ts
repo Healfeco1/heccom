@@ -10,8 +10,21 @@ export const INVALID_CREDENTIALS_MESSAGE = 'Correo o contraseña incorrectos';
 
 export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 export const ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutos
-export const BM_SESSION_IDLE_MS = 30 * 60 * 1000; // 30 minutos de inactividad
+export const DEFAULT_BM_SESSION_TIMEOUT_MINUTES = 240; // 4 horas por defecto
+export const MIN_BM_SESSION_TIMEOUT_MINUTES = 15;
+export const MAX_BM_SESSION_TIMEOUT_MINUTES = 1440; // 24 horas
+export const BM_SESSION_IDLE_MS = DEFAULT_BM_SESSION_TIMEOUT_MINUTES * 60 * 1000;
 export const SF_SESSION_IDLE_MS = 24 * 60 * 60 * 1000; // 24 horas en Storefront
+
+export function clampBmSessionTimeoutMinutes(minutes: unknown): number {
+  const n = typeof minutes === 'number' ? minutes : Number.parseInt(String(minutes ?? ''), 10);
+  if (!Number.isFinite(n)) return DEFAULT_BM_SESSION_TIMEOUT_MINUTES;
+  return Math.min(MAX_BM_SESSION_TIMEOUT_MINUTES, Math.max(MIN_BM_SESSION_TIMEOUT_MINUTES, Math.round(n)));
+}
+
+export function resolveBmSessionTtlMs(minutes?: number | null): number {
+  return clampBmSessionTimeoutMinutes(minutes ?? DEFAULT_BM_SESSION_TIMEOUT_MINUTES) * 60 * 1000;
+}
 
 export const SF_COOKIE_NAME = 'heccom_sf_session';
 export const BM_COOKIE_NAME = 'heccom_bm_session';

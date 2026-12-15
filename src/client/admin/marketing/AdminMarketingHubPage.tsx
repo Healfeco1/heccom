@@ -2,18 +2,6 @@ import { Link } from 'react-router-dom';
 
 const MARKETING_CARDS = [
   {
-    to: '/admin/coupons',
-    title: 'Cupones',
-    description: 'Crea códigos promocionales, descuentos por porcentaje o monto fijo.',
-    iconBg: 'bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300',
-    icon: (
-      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-        <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-        <path d="M13 5v2M13 17v2M13 11v2" />
-      </svg>
-    ),
-  },
-  {
     to: '/admin/marketing/banners',
     title: 'Banners / Content Slots',
     description: 'Configura los anuncios rotativos de la barra promocional superior.',
@@ -35,7 +23,7 @@ export function AdminMarketingHubPage() {
           Marketing Online
         </h1>
         <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-          Gestiona cupones de descuento y banners promocionales del Storefront.
+          Gestiona los banners promocionales y anuncios del Storefront.
         </p>
       </div>
 

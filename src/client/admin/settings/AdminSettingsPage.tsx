@@ -8,6 +8,7 @@ import {
   type TenantSettings,
 } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
+import { useAdminAuth } from '../auth/AdminAuthContext';
 import { CustomAttributesSection } from '../components/CustomAttributesSection';
 import { MediaBrowserPanel } from '../content/MediaBrowserPanel';
 import { useAdminTenant } from '../layout/AdminTenantContext';
@@ -17,12 +18,22 @@ interface AdminSettingsResponse {
   settings: TenantSettings | null;
 }
 
-type PreferencesTab = 'branding' | 'footer' | 'checkout';
+type PreferencesTab = 'branding' | 'footer' | 'checkout' | 'analytics' | 'security';
 
-const TABS: Array<{ id: PreferencesTab; label: string; subtitle: string }> = [
+const TABS: Array<{ id: PreferencesTab; label: string; subtitle: string; adminOnly?: boolean }> = [
   { id: 'branding', label: 'Identidad y Branding', subtitle: 'Logo, color y banners' },
   { id: 'footer', label: 'Footer y Contacto', subtitle: 'Horarios, WhatsApp y redes' },
   { id: 'checkout', label: 'Compra y Checkout', subtitle: 'Límites, envíos y pagos' },
+  { id: 'analytics', label: 'Analítica y Píxeles', subtitle: 'Meta Pixel y GA4', adminOnly: true },
+  { id: 'security', label: 'Seguridad', subtitle: 'Sesión e inactividad BM', adminOnly: true },
+];
+
+const SESSION_TIMEOUT_PRESETS: Array<{ label: string; minutes: number }> = [
+  { label: '30 min', minutes: 30 },
+  { label: '1 hora', minutes: 60 },
+  { label: '4 horas (recomendado)', minutes: 240 },
+  { label: '8 horas', minutes: 480 },
+  { label: '24 horas', minutes: 1440 },
 ];
 
 const FEATURE_TOGGLES: Array<{
@@ -91,7 +102,13 @@ function ToggleSwitch({
 
 export function AdminSettingsPage() {
   const { tenantSlug } = useAdminTenant();
+  const { adminUser } = useAdminAuth();
+  const canManageSecurity =
+    adminUser?.role === 'super_admin' || adminUser?.role === 'store_admin';
   const [activeTab, setActiveTab] = useState<PreferencesTab>('branding');
+  const [bmSessionTimeoutMinutes, setBmSessionTimeoutMinutes] = useState<number>(240);
+  const [metaPixelId, setMetaPixelId] = useState('');
+  const [ga4MeasurementId, setGa4MeasurementId] = useState('');
 
   // 1. Identidad y Branding
   const [tenantName, setTenantName] = useState('');
@@ -141,6 +158,14 @@ export function AdminSettingsPage() {
   const hydrateFromResponse = ({ tenant, settings }: AdminSettingsResponse) => {
     if (tenant) {
       setTenantName(tenant.name ?? '');
+      if (
+        typeof tenant.bm_session_timeout_minutes === 'number' &&
+        Number.isFinite(tenant.bm_session_timeout_minutes)
+      ) {
+        setBmSessionTimeoutMinutes(tenant.bm_session_timeout_minutes);
+      } else {
+        setBmSessionTimeoutMinutes(240);
+      }
     }
     if (!settings) return;
 
@@ -185,6 +210,11 @@ export function AdminSettingsPage() {
     setAccountHolder(settings.bank_details?.accountHolder ?? '');
     setClabe(settings.bank_details?.clabe ?? '');
     setBankInstructions(settings.bank_details?.instructions ?? '');
+
+    const rawAnalytics = (settings.custom_attributes as Record<string, unknown> | undefined)
+      ?.analytics as { meta_pixel_id?: string | null; ga4_measurement_id?: string | null } | undefined;
+    setMetaPixelId(rawAnalytics?.meta_pixel_id ?? '');
+    setGa4MeasurementId(rawAnalytics?.ga4_measurement_id ?? '');
   };
 
   useEffect(() => {
@@ -256,6 +286,15 @@ export function AdminSettingsPage() {
         headers: { 'x-tenant-slug': tenantSlug },
         body: JSON.stringify({
           tenant_name: tenantName.trim(),
+          ...(canManageSecurity
+            ? {
+                bm_session_timeout_minutes: bmSessionTimeoutMinutes,
+                analytics: {
+                  meta_pixel_id: metaPixelId.trim() || null,
+                  ga4_measurement_id: ga4MeasurementId.trim().toUpperCase() || null,
+                },
+              }
+            : {}),
           branding: {
             brandMode,
             logoPath: logoUrl.trim() || null,
@@ -382,9 +421,11 @@ export function AdminSettingsPage() {
       <div
         role="tablist"
         aria-label="Secciones de Site Preferences"
-        className="grid grid-cols-1 gap-2 rounded-2xl border border-neutral-200 bg-white p-1.5 dark:border-white/10 dark:bg-neutral-900 sm:grid-cols-3"
+        className={`grid grid-cols-1 gap-2 rounded-2xl border border-neutral-200 bg-white p-1.5 dark:border-white/10 dark:bg-neutral-900 ${
+          canManageSecurity ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+        }`}
       >
-        {TABS.map((tab) => {
+        {TABS.filter((tab) => !tab.adminOnly || canManageSecurity).map((tab) => {
           const isActive = activeTab === tab.id;
           return (
             <button
@@ -1055,6 +1096,126 @@ export function AdminSettingsPage() {
                   label="Pago en sucursal"
                   onChange={() => setPayInStoreEnabled((v) => !v)}
                 />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: ANALÍTICA Y PÍXELES (solo super_admin y store_admin) */}
+        {activeTab === 'analytics' && canManageSecurity && (
+          <div className="space-y-5 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-white/10 dark:bg-neutral-900">
+            <div>
+              <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
+                Analítica y Píxeles (opt-in)
+              </h2>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                Conecta tu propio Meta Pixel y/o Google Analytics 4. Si dejas los campos vacíos, el
+                Storefront no cargará ningún script externo (cero impacto en rendimiento).
+              </p>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                  Meta Pixel ID (Facebook / Instagram)
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={metaPixelId}
+                    onChange={(e) => setMetaPixelId(e.target.value.replace(/[^\d]/g, ''))}
+                    placeholder="Ej. 123456789012345"
+                    maxLength={20}
+                    className={`${INPUT_CLASS} font-mono`}
+                  />
+                </label>
+                <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Solo dígitos (5 a 20). Registra automáticamente <code>PageView</code>,{' '}
+                  <code>ViewContent</code>, <code>AddToCart</code> y <code>Purchase</code>.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                  Google Analytics 4 (Measurement ID)
+                  <input
+                    type="text"
+                    value={ga4MeasurementId}
+                    onChange={(e) => setGa4MeasurementId(e.target.value.toUpperCase().trim())}
+                    placeholder="Ej. G-XXXXXXXXXX"
+                    maxLength={18}
+                    className={`${INPUT_CLASS} font-mono uppercase`}
+                  />
+                </label>
+                <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Formato <code>G-XXXXXXXXXX</code>. Registra <code>view_item</code>,{' '}
+                  <code>add_to_cart</code> y <code>purchase</code>.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: SEGURIDAD (solo super_admin y store_admin) */}
+        {activeTab === 'security' && canManageSecurity && (
+          <div className="space-y-5 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-white/10 dark:bg-neutral-900">
+            <div>
+              <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
+                Seguridad de sesión del Business Manager
+              </h2>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                Define cuánto tiempo permanece abierta una sesión administrativa tras la última
+                actividad (ventana deslizante). Rango permitido: 15 a 1440 minutos.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                Tiempo de inactividad de sesión BM
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+                {SESSION_TIMEOUT_PRESETS.map((preset) => {
+                  const active = bmSessionTimeoutMinutes === preset.minutes;
+                  return (
+                    <button
+                      key={preset.minutes}
+                      type="button"
+                      onClick={() => setBmSessionTimeoutMinutes(preset.minutes)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="max-w-xs pt-1">
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                  Valor personalizado (minutos)
+                  <input
+                    type="number"
+                    min={15}
+                    max={1440}
+                    step={5}
+                    value={bmSessionTimeoutMinutes}
+                    onChange={(e) => {
+                      const v = Number.parseInt(e.target.value, 10);
+                      setBmSessionTimeoutMinutes(Number.isFinite(v) ? v : 15);
+                    }}
+                    className={INPUT_CLASS}
+                  />
+                </label>
+                <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Equivale a{' '}
+                  {bmSessionTimeoutMinutes >= 60 && bmSessionTimeoutMinutes % 60 === 0
+                    ? `${bmSessionTimeoutMinutes / 60} hora(s)`
+                    : `${bmSessionTimeoutMinutes} minutos`}
+                  . Se aplica a nuevos inicios de sesión y al renovar actividad.
+                </p>
               </div>
             </div>
           </div>

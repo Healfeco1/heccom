@@ -11,7 +11,9 @@ import {
   DISABLED_ACCOUNT_MESSAGE,
   extractBmToken,
   formatLockoutMessage,
+  resolveBmSessionTtlMs,
   revokeSessionToken,
+  setSessionCookie,
 } from '../security/authSecurity.js';
 import {
   getAdminRoleDefinition,
@@ -50,13 +52,46 @@ export function authAdmin(
   allowedRoles: AdminRoleId[] = ['super_admin', 'store_admin', 'merchandiser', 'support']
 ) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const authStart = performance.now();
     try {
       if (!req.tenantId || !req.tenant) {
         throw new AppError(400, 'TENANT_REQUIRED', 'No se pudo determinar la tienda activa');
       }
 
+      // Candado de dominio: si el host pertenece a un custom_domain, rechazar cualquier intento de operar sobre otro tenant (incluso super_admin)
+      if (req.domainLocked && req.domainLockedTenant) {
+        const lockedSlug = req.domainLockedTenant.slug.toLowerCase();
+        const headerSlug = req.header('x-tenant-slug')?.trim().toLowerCase();
+        const querySlug =
+          typeof req.query.tenant === 'string' ? req.query.tenant.trim().toLowerCase() : undefined;
+        const body =
+          req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : null;
+        const bodySlug =
+          typeof body?.tenantSlug === 'string'
+            ? body.tenantSlug.trim().toLowerCase()
+            : typeof body?.tenant_slug === 'string'
+              ? body.tenant_slug.trim().toLowerCase()
+              : undefined;
+
+        for (const candidate of [headerSlug, querySlug, bodySlug]) {
+          if (candidate && candidate !== lockedSlug) {
+            throw new AppError(
+              403,
+              'TENANT_DOMAIN_MISMATCH',
+              `Este dominio está bloqueado a la tienda "${req.domainLockedTenant.name}". No puedes acceder a otro tenant.`
+            );
+          }
+        }
+      }
+
       const token = extractBmToken(req);
-      const resolved = await resolveSessionDb(req.tenantId, req.tenant.slug, token, 'bm');
+      const resolved = await resolveSessionDb(
+        req.tenantId,
+        req.tenant.slug,
+        token,
+        'bm',
+        req.tenant.bm_session_timeout_minutes
+      );
 
       if (resolved.status === 'disabled') {
         await revokeSessionDb(token);
@@ -116,6 +151,17 @@ export function authAdmin(
 
       const roleDef = await getAdminRoleDefinition(currentRole);
 
+      // Renovar cookie de sesión BM (sliding expiration alineado al timeout del tenant)
+      if (token) {
+        setSessionCookie(
+          res,
+          BM_COOKIE_NAME,
+          token,
+          resolveBmSessionTtlMs(req.tenant.bm_session_timeout_minutes),
+          'Strict'
+        );
+      }
+
       req.adminUser = {
         userId: userRecord.id,
         email: userRecord.email,
@@ -126,6 +172,7 @@ export function authAdmin(
         tenantId: resolved.sessionTenantId,
         tenantSlug: resolved.sessionTenantSlug,
       };
+      req.serverTimings = { ...(req.serverTimings ?? {}), auth: performance.now() - authStart };
 
       next();
     } catch (error) {

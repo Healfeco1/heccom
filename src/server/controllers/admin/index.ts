@@ -3,6 +3,12 @@ import { authAdmin, requireAdminPermission } from '../../middlewares/authAdmin.j
 import { authRateLimiter } from '../../middlewares/rateLimit.js';
 import { getAdminMe, loginAdmin, logoutAdmin } from './auth.js';
 import {
+  createAdminCategory,
+  deleteAdminCategory,
+  listAdminCategories,
+  updateAdminCategory,
+} from './categories.js';
+import {
   copyAdminContentAsset,
   createAdminContentAsset,
   getAdminContentAsset,
@@ -37,6 +43,7 @@ import {
   getImportExportJobs,
   validateEntityImport,
 } from './importExport.js';
+import { getDashboardOverview } from './dashboard.js';
 import { listInventory } from './inventory.js';
 import { listMarketing } from './marketing.js';
 import {
@@ -53,7 +60,7 @@ import {
   upsertPaymentMethod,
   upsertShippingMethod,
 } from './ordering.js';
-import { listOrders } from './orders.js';
+import { getOrderDetail, listOrders, updateOrder } from './orders.js';
 import {
   createOrPromoteOrganizationUser,
   listOrganizationRoles,
@@ -74,6 +81,7 @@ import {
   getAdminReplicationStatus,
   postAdminReplicationRun,
 } from './replication.js';
+import { listAdminReviews, updateAdminReviewStatus } from './reviews.js';
 import { getSettings, updateSettings } from './settings.js';
 import {
   createSystemObjectAttribute,
@@ -108,11 +116,22 @@ adminRouter.patch('/products/:id', requireAdminPermission('catalog', 'write'), p
 adminRouter.delete('/products/:id', requireAdminPermission('catalog', 'write'), deleteProduct);
 adminRouter.get('/inventory', requireAdminPermission('catalog', 'read'), listInventory);
 
+// Categorías (catalog)
+adminRouter.get('/categories', requireAdminPermission('catalog', 'read'), listAdminCategories);
+adminRouter.post('/categories', requireAdminPermission('catalog', 'write'), createAdminCategory);
+adminRouter.patch('/categories/:id', requireAdminPermission('catalog', 'write'), updateAdminCategory);
+adminRouter.delete('/categories/:id', requireAdminPermission('catalog', 'write'), deleteAdminCategory);
+
 // Marketing (cms)
 adminRouter.get('/marketing', requireAdminPermission('cms', 'read'), listMarketing);
 
+// Dashboard Ejecutivo (solo super_admin y store_admin)
+adminRouter.get('/dashboard/overview', getDashboardOverview);
+
 // Pedidos y métodos de envío/pago (orders)
 adminRouter.get('/orders', requireAdminPermission('orders', 'read'), listOrders);
+adminRouter.get('/orders/:id', requireAdminPermission('orders', 'read'), getOrderDetail);
+adminRouter.patch('/orders/:id', requireAdminPermission('orders', 'write'), updateOrder);
 adminRouter.get('/ordering/shipping-methods', requireAdminPermission('orders', 'read'), getShippingMethods);
 adminRouter.post('/ordering/shipping-methods', requireAdminPermission('orders', 'write'), upsertShippingMethod);
 adminRouter.put('/ordering/shipping-methods/:id', requireAdminPermission('orders', 'write'), upsertShippingMethod);
@@ -149,6 +168,10 @@ adminRouter.post('/content-assets', requireAdminPermission('cms', 'write'), crea
 adminRouter.post('/content-assets/:id/copy', requireAdminPermission('cms', 'write'), copyAdminContentAsset);
 adminRouter.put('/content-assets/:id', requireAdminPermission('cms', 'write'), updateAdminContentAsset);
 adminRouter.delete('/content-assets/:id', requireAdminPermission('cms', 'write'), removeAdminContentAsset);
+
+// Opiniones y reseñas verificadas (super_admin, store_admin, support)
+adminRouter.get('/reviews', listAdminReviews);
+adminRouter.patch('/reviews/:id', updateAdminReviewStatus);
 
 // Feedback y Tickets QA (orders / soporte)
 adminRouter.get('/feedback', requireAdminPermission('orders', 'read'), getAdminFeedback);

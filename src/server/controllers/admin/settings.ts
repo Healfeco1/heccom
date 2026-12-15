@@ -14,9 +14,17 @@ import { getSeedTenantById } from '../../db/seedData.js';
 import { getSupabaseAdminClient } from '../../db/supabaseClient.js';
 import { AppError } from '../../middlewares/errorHandler.js';
 import { clearTenantCache } from '../../middlewares/tenantResolver.js';
-import { recordSecurityAudit } from '../../security/authSecurity.js';
+import {
+  clampBmSessionTimeoutMinutes,
+  DEFAULT_BM_SESSION_TIMEOUT_MINUTES,
+  MAX_BM_SESSION_TIMEOUT_MINUTES,
+  MIN_BM_SESSION_TIMEOUT_MINUTES,
+  recordSecurityAudit,
+} from '../../security/authSecurity.js';
 
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const META_PIXEL_ID_RE = /^\d{5,20}$/;
+const GA4_MEASUREMENT_ID_RE = /^G-[A-Z0-9]{6,15}$/i;
 
 function cleanString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -162,11 +170,50 @@ export async function updateSettings(
         .filter((item) => item.text.length > 0);
     }
 
-    // Custom attributes de SitePreferences
-    const nextCustomAttributes =
+    // Custom attributes de SitePreferences (preservando `analytics` si no se envía explícitamente)
+    const currentCustomAttrs = (current.custom_attributes ?? {}) as Record<string, unknown>;
+    const nextCustomAttributes: Record<string, unknown> =
       body.custom_attributes && typeof body.custom_attributes === 'object'
-        ? (body.custom_attributes as Record<string, unknown>)
-        : current.custom_attributes ?? {};
+        ? {
+            ...currentCustomAttrs,
+            ...(body.custom_attributes as Record<string, unknown>),
+          }
+        : { ...currentCustomAttrs };
+
+    // Analítica opt-in (Meta Pixel / GA4): solo super_admin o store_admin
+    if (body.analytics !== undefined) {
+      const role = req.adminUser?.role;
+      if (role !== 'super_admin' && role !== 'store_admin') {
+        throw new AppError(
+          403,
+          'ADMIN_FORBIDDEN',
+          'Solo super_admin o store_admin pueden modificar la configuración de analítica y píxeles.'
+        );
+      }
+      const rawAnalytics = (body.analytics ?? {}) as Record<string, unknown>;
+      const rawPixel = cleanString(rawAnalytics.meta_pixel_id ?? rawAnalytics.metaPixelId);
+      const rawGa4 = cleanString(rawAnalytics.ga4_measurement_id ?? rawAnalytics.ga4MeasurementId);
+
+      if (rawPixel && !META_PIXEL_ID_RE.test(rawPixel)) {
+        throw new AppError(
+          400,
+          'INVALID_META_PIXEL_ID',
+          'El ID de Meta Pixel debe ser numérico (entre 5 y 20 dígitos).'
+        );
+      }
+      if (rawGa4 && !GA4_MEASUREMENT_ID_RE.test(rawGa4)) {
+        throw new AppError(
+          400,
+          'INVALID_GA4_MEASUREMENT_ID',
+          'El ID de Google Analytics 4 debe tener formato G-XXXXXXXXXX.'
+        );
+      }
+
+      nextCustomAttributes.analytics = {
+        meta_pixel_id: rawPixel ?? null,
+        ga4_measurement_id: rawGa4 ? rawGa4.toUpperCase() : null,
+      };
+    }
 
     // 4. Footer y Contacto
     const rawFooter = (body.footer_config ?? {}) as Partial<TenantFooterConfig>;
@@ -339,6 +386,35 @@ export async function updateSettings(
         ? Math.min(100, Math.max(1, Number.parseInt(String(body.plp_page_size), 10) || 12))
         : current.plp_page_size;
 
+    // 7. Timeout de inactividad de sesión BM (solo super_admin y store_admin, 15..1440 min)
+    const currentBmTimeout = clampBmSessionTimeoutMinutes(
+      req.tenant.bm_session_timeout_minutes ?? DEFAULT_BM_SESSION_TIMEOUT_MINUTES
+    );
+    let nextBmTimeout = currentBmTimeout;
+    if (body.bm_session_timeout_minutes !== undefined) {
+      const role = req.adminUser?.role;
+      if (role !== 'super_admin' && role !== 'store_admin') {
+        throw new AppError(
+          403,
+          'SECURITY_SETTINGS_FORBIDDEN',
+          'Solo super_admin o store_admin pueden modificar el tiempo de inactividad de sesión BM.'
+        );
+      }
+      const parsed = Number.parseInt(String(body.bm_session_timeout_minutes), 10);
+      if (
+        !Number.isFinite(parsed) ||
+        parsed < MIN_BM_SESSION_TIMEOUT_MINUTES ||
+        parsed > MAX_BM_SESSION_TIMEOUT_MINUTES
+      ) {
+        throw new AppError(
+          400,
+          'INVALID_BM_SESSION_TIMEOUT',
+          `El tiempo de inactividad debe estar entre ${MIN_BM_SESSION_TIMEOUT_MINUTES} y ${MAX_BM_SESSION_TIMEOUT_MINUTES} minutos.`
+        );
+      }
+      nextBmTimeout = parsed;
+    }
+
     const now = new Date().toISOString();
 
     if (isMockDataMode()) {
@@ -348,6 +424,7 @@ export async function updateSettings(
       }
 
       seed.tenant.name = nextTenantName;
+      seed.tenant.bm_session_timeout_minutes = nextBmTimeout;
       seed.tenant.updated_at = now;
 
       seed.settings.branding = nextBranding;
@@ -378,10 +455,17 @@ export async function updateSettings(
     }
 
     let updatedTenant = req.tenant;
+    const tenantPatch: Record<string, unknown> = {};
     if (nextTenantName !== req.tenant.name) {
+      tenantPatch.name = nextTenantName;
+    }
+    if (nextBmTimeout !== currentBmTimeout) {
+      tenantPatch.bm_session_timeout_minutes = nextBmTimeout;
+    }
+    if (Object.keys(tenantPatch).length > 0) {
       const { data: tenantData, error: tenantError } = await supabase
         .from('tenants')
-        .update({ name: nextTenantName })
+        .update(tenantPatch)
         .eq('id', req.tenantId)
         .select('*')
         .single();
@@ -389,7 +473,7 @@ export async function updateSettings(
         throw new AppError(
           500,
           'TENANT_UPDATE_FAILED',
-          'No se pudo actualizar el nombre de la tienda',
+          'No se pudo actualizar la configuración de la tienda',
           tenantError?.message
         );
       }
@@ -413,6 +497,7 @@ export async function updateSettings(
         pickup_enabled: nextPickupEnabled,
         payment_methods: nextPaymentMethods,
         bank_details: nextBankDetails,
+        custom_attributes: nextCustomAttributes,
       })
       .eq('tenant_id', req.tenantId)
       .select('*')

@@ -17,6 +17,9 @@ declare global {
       tenant?: Tenant;
       tenantId?: string;
       tenantSettings?: TenantSettings;
+      domainLocked?: boolean;
+      domainLockedTenant?: Tenant;
+      serverTimings?: Record<string, number>;
     }
   }
 }
@@ -30,6 +33,7 @@ interface CacheEntry {
 }
 
 const tenantCache = new Map<string, CacheEntry>();
+const negativeDomainCache = new Map<string, number>();
 
 function buildDefaultTenantSettings(tenantId: string): TenantSettings {
   const now = new Date().toISOString();
@@ -197,7 +201,7 @@ async function fetchTenantFromDatabase(
 
   let tenantQuery = supabase
     .from('tenants')
-    .select('id, slug, name, custom_domain, status, created_at, updated_at')
+    .select('id, slug, name, custom_domain, status, bm_session_timeout_minutes, created_at, updated_at')
     .limit(1);
 
   if (descriptor.slug) {
@@ -258,15 +262,46 @@ async function fetchTenantFromDatabase(
 export function clearTenantCache(slugOrDomain?: string): void {
   if (!slugOrDomain) {
     tenantCache.clear();
+    negativeDomainCache.clear();
     return;
   }
   tenantCache.delete(`slug:${slugOrDomain}`);
   tenantCache.delete(`domain:${slugOrDomain}`);
+  negativeDomainCache.delete(slugOrDomain.toLowerCase());
+}
+
+async function resolveTenantByCustomDomain(hostname: string): Promise<ResolvedTenantContext | null> {
+  if (!hostname || isLocalHost(hostname)) return null;
+
+  const negExp = negativeDomainCache.get(hostname);
+  if (negExp && negExp > Date.now()) {
+    return null;
+  }
+
+  const found = await fetchTenantFromDatabase({ customDomain: hostname });
+  if (!found) {
+    negativeDomainCache.set(hostname, Date.now() + CACHE_TTL_MS);
+    return null;
+  }
+  return found;
+}
+
+function extractRequestedExplicitSlug(req: Request): string | null {
+  const fromHeader = sanitizeSlug(req.header('x-tenant-slug'));
+  if (fromHeader) return fromHeader;
+  const fromQuery = sanitizeSlug(req.query.tenant);
+  if (fromQuery) return fromQuery;
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : null;
+  if (body) {
+    const fromBody = sanitizeSlug(body.tenantSlug ?? body.tenant_slug);
+    if (fromBody) return fromBody;
+  }
+  return null;
 }
 
 /**
  * Middleware global multi-tenant (SFRA site context equivalent).
- * Resuelve `req.tenant`, `req.tenantId` y `req.tenantSettings` en cada petición.
+ * Resuelve `req.tenant`, `req.tenantId`, `req.tenantSettings` y `req.domainLocked` en cada petición.
  */
 export async function tenantResolver(
   req: Request,
@@ -274,6 +309,39 @@ export async function tenantResolver(
   next: NextFunction
 ): Promise<void> {
   try {
+    const rawHost = req.header('x-forwarded-host') || req.header('host') || '';
+    const hostname = stripPort(rawHost);
+
+    // 1. Aislamiento estricto por dominio registrado en public.tenants.custom_domain
+    const t0 = performance.now();
+    const domainMatch = await resolveTenantByCustomDomain(hostname);
+    if (domainMatch) {
+      req.domainLocked = true;
+      req.domainLockedTenant = domainMatch.tenant;
+
+      const isAdminRoute = req.path === '/admin' || req.path.startsWith('/admin/');
+      if (isAdminRoute) {
+        const requestedSlug = extractRequestedExplicitSlug(req);
+        if (requestedSlug && requestedSlug !== domainMatch.tenant.slug.toLowerCase()) {
+          throw new AppError(
+            403,
+            'TENANT_DOMAIN_MISMATCH',
+            `Este dominio (${hostname}) pertenece exclusivamente a la tienda "${domainMatch.tenant.name}". No puedes consultar ni administrar otra tienda desde aquí.`
+          );
+        }
+      }
+
+      req.tenant = domainMatch.tenant;
+      req.tenantId = domainMatch.tenant.id;
+      req.tenantSettings = domainMatch.settings;
+      req.serverTimings = { ...(req.serverTimings ?? {}), tenant: performance.now() - t0 };
+      next();
+      return;
+    }
+
+    req.domainLocked = false;
+    req.domainLockedTenant = undefined;
+
     const descriptor = extractTenantDescriptor(req);
     if (!descriptor) {
       throw new AppError(
@@ -295,6 +363,7 @@ export async function tenantResolver(
     req.tenant = resolved.tenant;
     req.tenantId = resolved.tenant.id;
     req.tenantSettings = resolved.settings;
+    req.serverTimings = { ...(req.serverTimings ?? {}), tenant: performance.now() - t0 };
 
     next();
   } catch (error) {

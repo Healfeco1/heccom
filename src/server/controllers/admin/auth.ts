@@ -11,16 +11,17 @@ import {
   isCustomerLocked,
   verifyPassword,
 } from '../../db/customerStore.js';
+import { getSupabaseAdminClient } from '../../db/supabaseClient.js';
 import { AppError } from '../../middlewares/errorHandler.js';
 import {
   BM_COOKIE_NAME,
-  BM_SESSION_IDLE_MS,
   clearSessionCookie,
   DISABLED_ACCOUNT_MESSAGE,
   extractBmToken,
   formatLockoutMessage,
   INVALID_CREDENTIALS_MESSAGE,
   recordSecurityAudit,
+  resolveBmSessionTtlMs,
   revokeSessionToken,
   setSessionCookie,
 } from '../../security/authSecurity.js';
@@ -29,6 +30,41 @@ import {
   isAdminRole,
   maybeBootstrapSuperAdmin,
 } from '../../services/rbac.js';
+
+async function resolveAvailableAdminTenants(
+  req: Request,
+  role: string
+): Promise<Array<{ slug: string; label: string }>> {
+  const current = req.tenant
+    ? [{ slug: req.tenant.slug, label: req.tenant.name }]
+    : [];
+
+  // Si el dominio está bloqueado a un custom_domain o el rol no es super_admin, solo exponer la tienda actual
+  if (req.domainLocked || role !== 'super_admin') {
+    return current;
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('tenants')
+        .select('slug, name')
+        .neq('status', 'suspended')
+        .order('name', { ascending: true });
+      if (data && data.length > 0) {
+        return (data as Array<{ slug: string; name: string }>).map((t) => ({
+          slug: t.slug,
+          label: t.name,
+        }));
+      }
+    } catch {
+      // Fallback a la tienda actual
+    }
+  }
+
+  return current;
+}
 
 /**
  * POST /api/admin/auth/login (y alias /api/admin/login)
@@ -141,8 +177,15 @@ export async function loginAdmin(req: Request, res: Response, next: NextFunction
       lastLoginAt: new Date().toISOString(),
     });
 
-    const token = await createSessionDb(req.tenantId, req.tenant.slug, effectiveUser, 'bm');
-    setSessionCookie(res, BM_COOKIE_NAME, token, BM_SESSION_IDLE_MS, 'Strict');
+    const bmTtlMs = resolveBmSessionTtlMs(req.tenant.bm_session_timeout_minutes);
+    const token = await createSessionDb(
+      req.tenantId,
+      req.tenant.slug,
+      effectiveUser,
+      'bm',
+      req.tenant.bm_session_timeout_minutes
+    );
+    setSessionCookie(res, BM_COOKIE_NAME, token, bmTtlMs, 'Strict');
 
     await recordSecurityAudit({
       req,
@@ -154,8 +197,12 @@ export async function loginAdmin(req: Request, res: Response, next: NextFunction
       action: 'bm.login.success',
     });
 
+    const availableTenants = await resolveAvailableAdminTenants(req, effectiveUser.role);
+
     res.json({
       token,
+      domainLocked: Boolean(req.domainLocked),
+      availableTenants,
       user: {
         id: effectiveUser.id,
         email: effectiveUser.email,
@@ -203,9 +250,12 @@ export async function logoutAdmin(req: Request, res: Response, next: NextFunctio
 /**
  * GET /api/admin/auth/me (protegido con authAdmin)
  */
-export function getAdminMe(req: Request, res: Response): void {
+export async function getAdminMe(req: Request, res: Response): Promise<void> {
   const admin = req.adminUser!;
+  const availableTenants = await resolveAvailableAdminTenants(req, admin.role);
   res.json({
+    domainLocked: Boolean(req.domainLocked),
+    availableTenants,
     user: {
       id: admin.userId,
       email: admin.email,

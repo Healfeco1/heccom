@@ -37,6 +37,14 @@ async function resolveTargetTenant(
     return { id: req.tenantId, slug: req.tenant.slug, name: req.tenant.name };
   }
 
+  if (req.domainLocked) {
+    throw new AppError(
+      403,
+      'TENANT_DOMAIN_MISMATCH',
+      `Este dominio está bloqueado exclusivamente a la tienda "${req.tenant.name}".`
+    );
+  }
+
   if (req.adminUser?.role !== 'super_admin') {
     throw new AppError(
       403,
@@ -88,7 +96,7 @@ export async function listOrganizationUsers(
     let tenants: Array<{ id: string; slug: string; name: string }> = [
       { id: req.tenantId, slug: req.tenant.slug, name: req.tenant.name },
     ];
-    if (req.adminUser?.role === 'super_admin') {
+    if (!req.domainLocked && req.adminUser?.role === 'super_admin') {
       const supabase = getSupabaseAdminClient();
       if (supabase) {
         const { data } = await supabase
@@ -102,6 +110,7 @@ export async function listOrganizationUsers(
     }
 
     res.json({
+      domainLocked: Boolean(req.domainLocked),
       tenant: { id: req.tenantId, slug: req.tenant.slug, name: req.tenant.name },
       adminUsers,
       promotableCustomers,

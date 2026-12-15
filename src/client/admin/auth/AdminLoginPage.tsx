@@ -1,20 +1,42 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { AdminSessionUser } from '@shared/types/index';
-import { apiFetch, getLastStorefrontEmail } from '../../core/apiClient';
+import { apiFetch, getLastStorefrontEmail, isAbortError } from '../../core/apiClient';
 import { useAdminTenant } from '../layout/AdminTenantContext';
 import { useAdminAuth } from './AdminAuthContext';
 
+function formatTimeoutDuration(minutes: number): string {
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const hrs = minutes / 60;
+    return `${hrs} hora${hrs === 1 ? '' : 's'}`;
+  }
+  return `${minutes} minutos`;
+}
+
+function resolveSafeAdminTarget(candidate: string | null | undefined): string {
+  if (!candidate) return '/admin';
+  const trimmed = candidate.trim();
+  if (
+    trimmed.startsWith('/admin') &&
+    !trimmed.startsWith('/admin/login') &&
+    !trimmed.startsWith('//')
+  ) {
+    return trimmed;
+  }
+  return '/admin';
+}
+
 export function AdminLoginPage() {
   const { tenantSlug } = useAdminTenant();
-  const { isAuthenticated, authNotice, clearAuthNotice, setAdminSession } = useAdminAuth();
+  const { isAuthenticated, loading: authLoading, authNotice, clearAuthNotice, setAdminSession } =
+    useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
 
   const fromState = (location.state as { from?: string } | null)?.from;
-  const targetPath = fromState && fromState.startsWith('/admin') && fromState !== '/admin/login'
-    ? fromState
-    : '/admin/preferences';
+  const fromQuery = searchParams.get('redirect');
+  const targetPath = resolveSafeAdminTarget(fromState || fromQuery);
 
   const sfEmail = getLastStorefrontEmail();
   const [email, setEmail] = useState(sfEmail || '');
@@ -22,12 +44,33 @@ export function AdminLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState<number>(240);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    const controller = new AbortController();
+    apiFetch<{ tenant?: { bmSessionTimeoutMinutes?: number } | null }>('/tenant', {
+      headers: { 'x-tenant-slug': tenantSlug },
+      signal: controller.signal,
+    })
+      .then((res) => {
+        const mins = res.tenant?.bmSessionTimeoutMinutes;
+        if (typeof mins === 'number' && Number.isFinite(mins) && mins >= 15) {
+          setSessionTimeoutMinutes(mins);
+        }
+      })
+      .catch((err) => {
+        if (!isAbortError(err)) {
+          // Mantener default 240 min
+        }
+      });
+    return () => controller.abort();
+  }, [tenantSlug]);
+
+  useEffect(() => {
+    if (!authLoading && isAuthenticated) {
       navigate(targetPath, { replace: true });
     }
-  }, [isAuthenticated, navigate, targetPath]);
+  }, [authLoading, isAuthenticated, navigate, targetPath]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -36,7 +79,12 @@ export function AdminLoginPage() {
     setSubmitting(true);
 
     try {
-      const res = await apiFetch<{ token: string; user: AdminSessionUser }>('/admin/auth/login', {
+      const res = await apiFetch<{
+        token: string;
+        user: AdminSessionUser;
+        domainLocked?: boolean;
+        availableTenants?: Array<{ slug: string; label: string }>;
+      }>('/admin/auth/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -48,7 +96,10 @@ export function AdminLoginPage() {
         }),
       });
 
-      setAdminSession(res.token, res.user);
+      setAdminSession(res.token, res.user, {
+        domainLocked: res.domainLocked,
+        availableTenants: res.availableTenants,
+      });
       navigate(targetPath, { replace: true });
     } catch (err: unknown) {
       setError(
@@ -58,6 +109,14 @@ export function AdminLoginPage() {
       setSubmitting(false);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-8 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+        Verificando sesión de Business Manager...
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-neutral-50 px-4 py-12 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -78,7 +137,8 @@ export function AdminLoginPage() {
 
         <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-400">
           Inicia sesión con tus mismas credenciales de tienda para abrir una sesión segura de
-          Business Manager (expira tras 30 minutos de inactividad).
+          Business Manager (expira tras {formatTimeoutDuration(sessionTimeoutMinutes)} de
+          inactividad).
         </p>
 
         {authNotice && (

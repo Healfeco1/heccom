@@ -21,6 +21,7 @@ const AdminMarketingPage = lazy(() => import('./marketing/AdminMarketingPage'));
 const AdminBannersPage = lazy(() => import('./marketing/AdminBannersPage'));
 const AdminOrderingHubPage = lazy(() => import('./orders/AdminOrderingHubPage'));
 const AdminOrdersPage = lazy(() => import('./orders/AdminOrdersPage'));
+const AdminOrderDetailPage = lazy(() => import('./orders/AdminOrderDetailPage'));
 const AdminShippingMethodsPage = lazy(() => import('./orders/AdminShippingMethodsPage'));
 const AdminPaymentMethodsPage = lazy(() => import('./orders/AdminPaymentMethodsPage'));
 const AdminContentHubPage = lazy(() => import('./content/AdminContentHubPage'));
@@ -30,6 +31,7 @@ const AdminMediaLibraryPage = lazy(() => import('./content/AdminMediaLibraryPage
 const AdminCustomersPage = lazy(() => import('./customers/AdminCustomersPage'));
 const AdminCustomerDetailPage = lazy(() => import('./customers/AdminCustomerDetailPage'));
 const AdminCustomerGroupsPage = lazy(() => import('./customers/AdminCustomerGroupsPage'));
+const AdminReviewsPage = lazy(() => import('./reviews/AdminReviewsPage'));
 const AdminFeedbackPage = lazy(() => import('./feedback/AdminFeedbackPage'));
 const BmImportExportPage = lazy(() => import('./components/BmImportExportPage'));
 const AdminSettingsPage = lazy(() => import('./settings/AdminSettingsPage'));
@@ -88,8 +90,8 @@ function RequireModulePermission({
 
 function AdminDefaultRedirect() {
   const { adminUser } = useAdminAuth();
-  if (adminUser?.role === 'super_admin' || adminUser?.permissions?.settings?.read) {
-    return <Navigate to="preferences" replace />;
+  if (adminUser?.role === 'super_admin' || adminUser?.role === 'store_admin') {
+    return <Navigate to="dashboard" replace />;
   }
   if (adminUser?.permissions?.catalog?.read) {
     return <Navigate to="catalog/products" replace />;
@@ -129,6 +131,8 @@ export function AdminApp() {
           <Route path="administration" element={<AdminAdministrationHubPage />} />
           <Route path="ordering" element={<AdminOrderingHubPage />} />
           <Route path="orders" element={<AdminOrdersPage />} />
+          <Route path="orders/:id" element={<AdminOrderDetailPage />} />
+          <Route path="reviews" element={<AdminReviewsPage />} />
           <Route path="ordering/shipping-methods" element={<AdminShippingMethodsPage />} />
           <Route path="ordering/payment-methods" element={<AdminPaymentMethodsPage />} />
           <Route

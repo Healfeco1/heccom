@@ -8,8 +8,8 @@ import type {
 import { AppError } from '../middlewares/errorHandler.js';
 import {
   ACCOUNT_LOCKOUT_MS,
-  BM_SESSION_IDLE_MS,
   MAX_FAILED_LOGIN_ATTEMPTS,
+  resolveBmSessionTtlMs,
   SF_SESSION_IDLE_MS,
 } from '../security/authSecurity.js';
 import {
@@ -680,7 +680,8 @@ export async function createSessionDb(
   tenantId: string,
   tenantSlug: string,
   customer: Customer,
-  scope: SessionScope
+  scope: SessionScope,
+  bmSessionTimeoutMinutes?: number | null
 ): Promise<string> {
   const supabase = getDbClientOrThrow();
   if (!supabase) {
@@ -689,7 +690,10 @@ export async function createSessionDb(
 
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
-  const ttlMs = scope === 'bm' ? BM_SESSION_IDLE_MS : SF_SESSION_IDLE_MS;
+  const ttlMs =
+    scope === 'bm'
+      ? resolveBmSessionTtlMs(bmSessionTimeoutMinutes)
+      : SF_SESSION_IDLE_MS;
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
 
   const { error } = await supabase.from('customer_sessions').insert({
@@ -714,11 +718,25 @@ export async function createSessionDb(
   return rawToken;
 }
 
+const BM_SESSION_CACHE_TTL_MS = 15_000;
+const bmSessionCache = new Map<
+  string,
+  { result: PersistedSessionResolution; customerId: string; expiresAt: number }
+>();
+
+function pruneBmSessionCache() {
+  const now = Date.now();
+  for (const [key, entry] of bmSessionCache.entries()) {
+    if (entry.expiresAt <= now) bmSessionCache.delete(key);
+  }
+}
+
 export async function resolveSessionDb(
   reqTenantId: string,
   reqTenantSlug: string,
   rawToken: string | null,
-  expectedScope: SessionScope
+  expectedScope: SessionScope,
+  bmSessionTimeoutMinutes?: number | null
 ): Promise<PersistedSessionResolution> {
   if (!rawToken || !rawToken.trim()) return { status: 'invalid' };
 
@@ -737,9 +755,20 @@ export async function resolveSessionDb(
   }
 
   const tokenHash = hashSessionToken(rawToken);
+  const cacheKey = `${tokenHash}:${reqTenantId}`;
+
+  if (expectedScope === 'bm') {
+    const cached = bmSessionCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
+  }
+
   const { data: sessionRow, error: sessionErr } = await supabase
     .from('customer_sessions')
-    .select('id, tenant_id, customer_id, scope, expires_at, revoked_at')
+    .select(
+      'id, tenant_id, customer_id, scope, expires_at, revoked_at, customer:customers(id, tenant_id, customer_no, enabled, first_name, last_name, name, email, phone, password_hash, role, failed_login_attempts, locked_until, last_login_at, created_at, updated_at, custom_attributes)'
+    )
     .eq('token_hash', tokenHash)
     .eq('scope', expectedScope)
     .maybeSingle<Record<string, unknown>>();
@@ -766,15 +795,22 @@ export async function resolveSessionDb(
     return { status: 'invalid' };
   }
 
-  const { data: customerRow, error: custErr } = await supabase
-    .from('customers')
-    .select('*')
-    .eq('tenant_id', sessionTenantId)
-    .eq('id', customerId)
-    .maybeSingle<Record<string, unknown>>();
+  const embeddedCustomer = Array.isArray(sessionRow.customer)
+    ? (sessionRow.customer[0] as Record<string, unknown> | undefined)
+    : (sessionRow.customer as Record<string, unknown> | null | undefined);
 
-  if (custErr || !customerRow) {
-    return { status: 'invalid' };
+  let customerRow: Record<string, unknown> | null = embeddedCustomer ?? null;
+  if (!customerRow) {
+    const { data: fallbackRow, error: custErr } = await supabase
+      .from('customers')
+      .select('*')
+      .eq('tenant_id', sessionTenantId)
+      .eq('id', customerId)
+      .maybeSingle<Record<string, unknown>>();
+    if (custErr || !fallbackRow) {
+      return { status: 'invalid' };
+    }
+    customerRow = fallbackRow;
   }
 
   // Obtener slug del tenant dueño de la sesión si difiere del actual
@@ -788,7 +824,11 @@ export async function resolveSessionDb(
     if (tenantRow?.slug) sessionTenantSlug = tenantRow.slug;
   }
 
-  const rel = await fetchCustomerRelations(supabase, sessionTenantId, customerId);
+  // En BM no necesitamos cargar direcciones ni grupos del usuario en cada request
+  const rel =
+    expectedScope === 'bm'
+      ? { addresses: [], groups: [] }
+      : await fetchCustomerRelations(supabase, sessionTenantId, customerId);
   const customer = mapCustomerRow(customerRow, sessionTenantSlug, rel.addresses, rel.groups);
 
   if (!customer.enabled) {
@@ -816,23 +856,45 @@ export async function resolveSessionDb(
     return { status: 'tenant_mismatch', customer };
   }
 
-  // Ventana deslizante por inactividad en BM (30 min)
+  const okResult: PersistedSessionResolution = {
+    status: 'ok',
+    customer,
+    sessionTenantId,
+    sessionTenantSlug,
+  };
+
+  // Ventana deslizante por inactividad en BM (sliding expiration configurable por tenant) + micro-caché 15s
   if (expectedScope === 'bm') {
-    const nextExp = new Date(Date.now() + BM_SESSION_IDLE_MS).toISOString();
-    void supabase
+    const ttlMs = resolveBmSessionTtlMs(bmSessionTimeoutMinutes);
+    const nextExp = new Date(Date.now() + ttlMs).toISOString();
+    supabase
       .from('customer_sessions')
       .update({ last_activity_at: new Date().toISOString(), expires_at: nextExp })
-      .eq('id', String(sessionRow.id));
+      .eq('id', String(sessionRow.id))
+      .then(
+        () => undefined,
+        () => undefined
+      );
+
+    pruneBmSessionCache();
+    bmSessionCache.set(cacheKey, {
+      result: okResult,
+      customerId,
+      expiresAt: Date.now() + BM_SESSION_CACHE_TTL_MS,
+    });
   }
 
-  return { status: 'ok', customer, sessionTenantId, sessionTenantSlug };
+  return okResult;
 }
 
 export async function revokeSessionDb(rawToken: string | null): Promise<void> {
   if (!rawToken || !rawToken.trim()) return;
+  const tokenHash = hashSessionToken(rawToken);
+  for (const key of bmSessionCache.keys()) {
+    if (key.startsWith(`${tokenHash}:`)) bmSessionCache.delete(key);
+  }
   const supabase = getSupabaseAdminClient();
   if (!supabase) return;
-  const tokenHash = hashSessionToken(rawToken);
   await supabase
     .from('customer_sessions')
     .update({ revoked_at: new Date().toISOString() })
@@ -844,6 +906,9 @@ export async function revokeAllCustomerSessionsDb(
   tenantId: string,
   customerId: string
 ): Promise<void> {
+  for (const [key, entry] of bmSessionCache.entries()) {
+    if (entry.customerId === customerId) bmSessionCache.delete(key);
+  }
   const supabase = getSupabaseAdminClient();
   if (!supabase) return;
   await supabase

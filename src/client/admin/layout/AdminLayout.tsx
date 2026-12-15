@@ -87,6 +87,13 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
         keywords: 'grupos clientes vip mayoristas frecuentes',
       },
       {
+        to: '/admin/reviews',
+        label: 'Opiniones y reseñas',
+        section: 'Merchant Tools',
+        group: 'Clientes',
+        keywords: 'opiniones resenas reviews calificaciones estrellas moderacion',
+      },
+      {
         to: '/admin/customers/import-export',
         label: 'Importar y Exportar',
         section: 'Merchant Tools',
@@ -183,13 +190,6 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
       </svg>
     ),
     items: [
-      {
-        to: '/admin/coupons',
-        label: 'Cupones',
-        section: 'Merchant Tools',
-        group: 'Marketing Online',
-        keywords: 'cupones promociones marketing descuentos campañas',
-      },
       {
         to: '/admin/marketing/banners',
         label: 'Banners / Content Slots',
@@ -431,11 +431,23 @@ function resolveBreadcrumbs(pathname: string, tailLabel: string | null): Breadcr
       { label: 'Pedidos' },
     ];
   }
-  if (pathname.startsWith('/admin/orders')) {
+  if (pathname === '/admin/reviews') {
     return [
       { label: 'Merchant Tools', to: '/admin/merchant-tools' },
-      { label: 'Pedidos', to: '/admin/ordering' },
+      { label: 'Opiniones' },
+    ];
+  }
+  if (pathname === '/admin/orders') {
+    return [
+      { label: 'Merchant Tools', to: '/admin/merchant-tools' },
       { label: 'Pedidos' },
+    ];
+  }
+  if (pathname.startsWith('/admin/orders/')) {
+    return [
+      { label: 'Merchant Tools', to: '/admin/merchant-tools' },
+      { label: 'Pedidos', to: '/admin/orders' },
+      { label: tailLabel || 'Detalle de pedido' },
     ];
   }
   if (pathname.startsWith('/admin/ordering/shipping-methods')) {
@@ -577,10 +589,11 @@ function resolveBreadcrumbs(pathname: string, tailLabel: string | null): Breadcr
 }
 
 function AdminShell() {
-  const { tenantSlug, setTenantSlug, tenants } = useAdminTenant();
+  const { tenantSlug, setTenantSlug, tenants, domainLocked } = useAdminTenant();
   const { adminUser, logout } = useAdminAuth();
   const { tailLabel } = useAdminBreadcrumb();
   const isSuperAdmin = adminUser?.role === 'super_admin';
+  const canSwitchTenant = isSuperAdmin && !domainLocked && tenants.length > 1;
   const currentTenantLabel =
     tenants.find((t) => t.slug === tenantSlug)?.label ?? tenantSlug;
   const location = useLocation();
@@ -860,9 +873,9 @@ function AdminShell() {
                 </svg>
               </button>
 
-              {/* Selector de Sitio / Tenant (solo editable para super_admin; fijo para store_admin) */}
+              {/* Selector de Sitio / Tenant (oculto si domainLocked o solo hay 1 tienda o no es super_admin) */}
               <div className="flex items-center border-r border-neutral-200 pr-2 dark:border-white/10 sm:pr-3">
-                {isSuperAdmin ? (
+                {canSwitchTenant ? (
                   <select
                     aria-label="Seleccionar sitio activo"
                     value={tenantSlug}
@@ -881,7 +894,11 @@ function AdminShell() {
                   </select>
                 ) : (
                   <span
-                    title="Tienda asignada (Store Admin)"
+                    title={
+                      domainLocked
+                        ? 'Tienda vinculada a este dominio'
+                        : 'Tienda asignada'
+                    }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-100 px-2.5 py-1 text-sm font-semibold text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
                   >
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />

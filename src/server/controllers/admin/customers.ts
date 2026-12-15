@@ -19,6 +19,7 @@ import {
   upsertCustomerGroup,
 } from '../../db/customerStore.js';
 import { AppError } from '../../middlewares/errorHandler.js';
+import { assertValidUuid } from '../../utils/uuid.js';
 import { recordSecurityAudit, validatePasswordPolicy } from '../../security/authSecurity.js';
 
 export async function getNextAdminCustomerNo(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -81,7 +82,8 @@ export async function listAdminCustomers(req: Request, res: Response, next: Next
 export async function getAdminCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
-    const customer = await findCustomerByIdDb(req.tenant.id, req.tenant.slug, req.params.id);
+    const customerId = assertValidUuid(req.params.id, 'cliente');
+    const customer = await findCustomerByIdDb(req.tenant.id, req.tenant.slug, customerId);
     if (!customer) {
       throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
     }
@@ -142,7 +144,7 @@ export async function patchAdminCustomer(
 ): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
-    const id = req.params.id;
+    const id = assertValidUuid(req.params.id, 'cliente');
     const existing = await findCustomerByIdDb(req.tenant.id, req.tenant.slug, id);
     if (!existing) {
       throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
@@ -253,9 +255,10 @@ export async function patchAdminCustomer(
 export async function deleteAdminCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
-    const ok = await deleteCustomerDb(req.tenant.id, req.tenant.slug, req.params.id);
+    const customerId = assertValidUuid(req.params.id, 'cliente');
+    const ok = await deleteCustomerDb(req.tenant.id, req.tenant.slug, customerId);
     if (!ok) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Cliente no encontrado');
-    res.json({ deleted: true, id: req.params.id });
+    res.json({ deleted: true, id: customerId });
   } catch (error) {
     next(error);
   }
@@ -264,9 +267,10 @@ export async function deleteAdminCustomer(req: Request, res: Response, next: Nex
 export async function saveAdminCustomerAddress(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.tenant) throw new AppError(400, 'TENANT_REQUIRED', 'Tenant no resuelto');
+    const customerId = assertValidUuid(req.params.id, 'cliente');
     const body = (req.body ?? {}) as Record<string, unknown>;
     const addressId = req.params.addressId || (typeof body.id === 'string' ? body.id : undefined);
-    const saved = await upsertCustomerAddressDb(req.tenant.id, req.tenant.slug, req.params.id, {
+    const saved = await upsertCustomerAddressDb(req.tenant.id, req.tenant.slug, customerId, {
       id: addressId,
       label: typeof body.label === 'string' ? body.label : undefined,
       recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
