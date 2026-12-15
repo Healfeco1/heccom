@@ -42,6 +42,11 @@ export interface PublicTenant {
   storefrontFeatures: StorefrontFeatures;
   minOrderQty: number;
   maxOrderQty: number;
+  freeShippingMinCents?: number | null;
+  analytics?: {
+    metaPixelId?: string | null;
+    ga4MeasurementId?: string | null;
+  };
   footerConfig: TenantFooterConfig;
   categories: Array<{ id: string; slug: string; name: string }>;
   currency: string;
@@ -92,6 +97,7 @@ export interface CartContextValue {
   showCartToast: (productName?: string, message?: string) => void;
   dismissCartToast: () => void;
   syncCartCount: (count: number) => void;
+  resetCartAfterOrder: () => void;
   refreshCartCount: () => Promise<void>;
   removeItem: (
     productId: string
@@ -109,6 +115,7 @@ export const CartContext = createContext<CartContextValue>({
   showCartToast: () => undefined,
   dismissCartToast: () => undefined,
   syncCartCount: () => undefined,
+  resetCartAfterOrder: () => undefined,
   refreshCartCount: async () => undefined,
   removeItem: async () => {
     throw new Error('CartProvider no montado');

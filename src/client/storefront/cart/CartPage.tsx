@@ -5,6 +5,7 @@ import type { CartViewModel, MiniCartViewModel } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
 import { useCart, useTenant } from '../../core/store';
 import { QuantityStepper } from '../layout/QuantityStepper';
+import { FreeShippingBar } from './FreeShippingBar';
 
 export function CartPage() {
   const { tenant } = useTenant();
@@ -230,6 +231,14 @@ export function CartPage() {
             <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
               Resumen del pedido
             </h2>
+
+            <FreeShippingBar
+              subtotalCents={cart?.totals.subtotalCents ?? 0}
+              freeShippingMinCents={tenant?.freeShippingMinCents}
+              deliveryEnabled={tenant?.deliveryEnabled}
+              currency={tenant?.currency}
+              locale={tenant?.locale}
+            />
 
             <form onSubmit={handleApplyCoupon} className="space-y-2">
               <label

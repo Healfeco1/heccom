@@ -37,12 +37,31 @@ export async function getPublicTenant(
 
     const activeShippingMethods = listShippingMethods(tenant.id, settings).filter((m) => m.active);
     const activePaymentMethodItems = listPaymentMethods(tenant.id, settings).filter((m) => m.active);
+    const rawAnalytics = (settings?.custom_attributes as Record<string, unknown> | undefined)
+      ?.analytics as { meta_pixel_id?: unknown; ga4_measurement_id?: unknown } | undefined;
+    const metaPixelId =
+      typeof rawAnalytics?.meta_pixel_id === 'string' && rawAnalytics.meta_pixel_id.trim()
+        ? rawAnalytics.meta_pixel_id.trim()
+        : null;
+    const ga4MeasurementId =
+      typeof rawAnalytics?.ga4_measurement_id === 'string' && rawAnalytics.ga4_measurement_id.trim()
+        ? rawAnalytics.ga4_measurement_id.trim().toUpperCase()
+        : null;
+    const analyticsPayload =
+      metaPixelId || ga4MeasurementId
+        ? {
+            ...(metaPixelId ? { metaPixelId } : {}),
+            ...(ga4MeasurementId ? { ga4MeasurementId } : {}),
+          }
+        : undefined;
 
     res.json({
+      domainLocked: Boolean(req.domainLocked),
       tenant: {
         id: tenant.id,
         slug: tenant.slug,
         name: tenant.name,
+        bmSessionTimeoutMinutes: tenant.bm_session_timeout_minutes ?? 240,
         branding: settings?.branding ?? {},
         logoUrl: settings?.branding?.logoPath ?? null,
         faviconUrl: settings?.favicon_url ?? settings?.branding?.faviconPath ?? null,
@@ -62,6 +81,7 @@ export async function getPublicTenant(
         minOrderQty: settings?.min_order_qty ?? 1,
         maxOrderQty: settings?.max_order_qty ?? 10,
         freeShippingMinCents: settings?.free_shipping_min_cents ?? null,
+        ...(analyticsPayload ? { analytics: analyticsPayload } : {}),
         footerConfig: {
           ...DEFAULT_FOOTER_CONFIG,
           ...(settings?.footer_config ?? {}),

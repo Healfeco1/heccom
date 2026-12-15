@@ -59,6 +59,11 @@ export interface TenantBranding {
   distributorDisclaimer?: string | null;
 }
 
+export interface TenantAnalyticsConfig {
+  meta_pixel_id?: string | null;
+  ga4_measurement_id?: string | null;
+}
+
 export interface TenantBankDetails {
   bankName?: string;
   accountHolder?: string;
@@ -140,6 +145,7 @@ export interface Tenant {
   name: string;
   custom_domain: string | null;
   status: TenantStatus;
+  bm_session_timeout_minutes?: number;
   created_at: string;
   updated_at: string;
 }

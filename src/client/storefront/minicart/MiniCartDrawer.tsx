@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { getDisImageProps } from '@shared/helpers/disImageHelper';
 import type { MiniCartViewModel } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
-import { useCart } from '../../core/store';
+import { useCart, useTenant } from '../../core/store';
+import { FreeShippingBar } from '../cart/FreeShippingBar';
 
 interface MiniCartDrawerProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ function TrashIcon() {
  * Se carga bajo demanda mediante `React.lazy()` únicamente al interactuar con el carrito.
  */
 export function MiniCartDrawer({ isOpen, onClose }: MiniCartDrawerProps) {
+  const { tenant } = useTenant();
   const { refreshTick, syncCartCount, removeItem } = useCart();
   const [miniCart, setMiniCart] = useState<MiniCartViewModel | null>(null);
   const [loading, setLoading] = useState(false);
@@ -196,6 +198,18 @@ export function MiniCartDrawer({ isOpen, onClose }: MiniCartDrawerProps) {
       </div>
 
       <div className="border-t border-neutral-100 bg-neutral-50/80 px-4 py-3 dark:border-neutral-800 dark:bg-neutral-950/60">
+        {items.length > 0 && (
+          <div className="mb-2.5">
+            <FreeShippingBar
+              subtotalCents={items.reduce((sum, item) => sum + item.lineTotalCents, 0)}
+              freeShippingMinCents={tenant?.freeShippingMinCents}
+              deliveryEnabled={tenant?.deliveryEnabled}
+              currency={tenant?.currency}
+              locale={tenant?.locale}
+              compact
+            />
+          </div>
+        )}
         <div className="mb-3 flex items-center justify-between text-sm">
           <span className="text-neutral-600 dark:text-neutral-400">Subtotal</span>
           <span className="font-bold text-neutral-900 dark:text-neutral-100">

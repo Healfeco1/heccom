@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CartViewModel, MiniCartViewModel, ProductFull } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
+import { trackAddToCart, trackViewContent } from '../../core/analytics';
 import { useCart, useTenant } from '../../core/store';
 import { QuantityStepper } from '../layout/QuantityStepper';
 import { PdpAccordion } from './PdpAccordion';
@@ -38,7 +39,9 @@ export function PdpPage() {
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [belowFoldVisible, setBelowFoldVisible] = useState(false);
+  const [showStickyBar, setShowStickyBar] = useState(false);
   const belowFoldRef = useRef<HTMLDivElement>(null);
+  const primaryAddToCartRef = useRef<HTMLDivElement>(null);
   const { tenant } = useTenant();
   const { syncCartCount, showCartToast } = useCart();
   const initialParams = useRef(searchParams);
@@ -114,6 +117,13 @@ export function PdpPage() {
         if (current !== requestId.current) return;
         setProduct(data);
         setLoading(false);
+        trackViewContent({
+          id: data.variantId || data.id,
+          sku: data.sku,
+          name: data.name,
+          priceCents: data.price.effectivePriceCents,
+          currency: tenant?.currency,
+        });
       })
       .catch((err: unknown) => {
         if (isAbortError(err)) return;
@@ -124,6 +134,28 @@ export function PdpPage() {
     window.scrollTo({ top: 0 });
     return () => controller.abort();
   }, [slug]);
+
+  // Sticky Add to Cart en móvil: aparece cuando el botón principal sale del viewport
+  useEffect(() => {
+    const el = primaryAddToCartRef.current;
+    if (!el || !product) {
+      setShowStickyBar(false);
+      return;
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setShowStickyBar(!entry.isIntersecting);
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [product?.id]);
 
   // Cambio de variante sin recargar: consulta /api/product/variation.
   const handleSelect = (attribute: string, value: string) => {
@@ -221,6 +253,14 @@ export function PdpPage() {
         }
       );
       syncCartCount(response.miniCart.itemCount);
+      trackAddToCart({
+        id: product.variantId || product.id,
+        sku: product.sku,
+        name: product.name,
+        priceCents: product.price.effectivePriceCents,
+        currency: tenant?.currency,
+        quantity,
+      });
       setAddedFeedback(true);
       const plural = quantity === 1 ? 'agregado' : 'agregados';
       showCartToast(undefined, `${quantity} × ${product.name} ${plural} al carrito`);
@@ -324,7 +364,7 @@ export function PdpPage() {
             </p>
           )}
 
-          <div className="flex items-center gap-3">
+          <div ref={primaryAddToCartRef} className="flex items-center gap-3">
             {/* Stepper compacto de cantidad con <select> desplegable en el centro */}
             <QuantityStepper
               value={quantity}
@@ -435,7 +475,7 @@ export function PdpPage() {
       </div>
 
       {/* Zona inferior cargada bajo demanda (Recomendaciones estilo Einstein + Opiniones) */}
-      <div ref={belowFoldRef} className="space-y-10 pt-4">
+      <div ref={belowFoldRef} className="space-y-10 pb-20 pt-4 md:pb-0">
         {belowFoldVisible && (
           <Suspense fallback={null}>
             {tenant?.id &&
@@ -460,6 +500,55 @@ export function PdpPage() {
             )}
           </Suspense>
         )}
+      </div>
+
+      {/* Barra fija inferior ("Sticky Add to Cart") solo en móvil */}
+      <div
+        aria-hidden={!showStickyBar}
+        className={`fixed inset-x-0 bottom-0 z-40 border-t border-neutral-200 bg-white/95 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur transition-transform duration-200 dark:border-neutral-800 dark:bg-neutral-950/95 md:hidden ${
+          showStickyBar ? 'translate-y-0' : 'pointer-events-none translate-y-full'
+        }`}
+      >
+        <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+              {product.name}
+            </p>
+            <div className="mt-0.5 flex items-center gap-2">
+              <span className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                {price.formattedEffectivePrice}
+              </span>
+              {!effectiveStockAvailable ? (
+                <span className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                  Agotado
+                </span>
+              ) : !product.inventory.perpetual && product.inventory.ats <= 3 ? (
+                <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  Últimas {product.inventory.ats}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={!canAddToCart}
+            onClick={handleAddToCart}
+            tabIndex={showStickyBar ? 0 : -1}
+            className="min-h-[44px] flex-none rounded-full px-5 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            style={{ backgroundColor: 'var(--brand-primary, #111827)' }}
+          >
+            {adding
+              ? 'Agregando...'
+              : !hasBuyableVariant
+                ? 'Elige variante'
+                : !hasValidPrice
+                  ? 'No disponible'
+                  : effectiveStockAvailable
+                    ? 'Agregar al carrito'
+                    : 'Agotado'}
+          </button>
+        </div>
       </div>
     </article>
   );

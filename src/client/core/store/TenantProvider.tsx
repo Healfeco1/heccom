@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { apiFetch } from '../apiClient';
+import { initTenantAnalytics } from '../analytics';
 import { TenantContext, type PublicTenant, type TenantState } from './index';
 
 function applyDynamicFavicon(faviconUrl: string | null | undefined): void {
@@ -31,6 +32,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
             : tenant.name;
         document.title = pageTitle;
         applyDynamicFavicon(tenant.faviconUrl);
+        initTenantAnalytics(tenant.analytics);
         setState({ status: 'ready', tenant, error: null });
       })
       .catch((error: unknown) => {
