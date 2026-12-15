@@ -396,6 +396,17 @@ export function AccountPage() {
                                 currency: order.currency || 'MXN',
                               })}
                             </span>
+                            {order.status === 'delivered' &&
+                              Boolean((order as unknown as { review_token?: string | null }).review_token) && (
+                                <Link
+                                  to={`/opinar/${encodeURIComponent(
+                                    String((order as unknown as { review_token?: string | null }).review_token)
+                                  )}`}
+                                  className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
+                                >
+                                  ★ Calificar compra
+                                </Link>
+                              )}
                             <button
                               type="button"
                               disabled={reorderingId === order.id}
