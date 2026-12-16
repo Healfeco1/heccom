@@ -36,7 +36,20 @@ function getSystemTheme(): ResolvedTheme {
 
 function applyThemeToDom(resolved: ResolvedTheme): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.classList.toggle('dark', resolved === 'dark');
+  const isDark = resolved === 'dark';
+  const root = document.documentElement;
+  root.classList.toggle('dark', isDark);
+  root.setAttribute('data-theme', resolved);
+  root.style.colorScheme = resolved;
+
+  const metaColorScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (metaColorScheme) {
+    metaColorScheme.content = resolved;
+  }
+  const metaThemeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metaThemeColor) {
+    metaThemeColor.content = isDark ? '#0a0a0a' : '#ffffff';
+  }
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
@@ -68,6 +81,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setTheme = useCallback((next: ThemePreference) => {
     setThemeState(next);
+    const nextResolved: ResolvedTheme = next === 'system' ? getSystemTheme() : next;
+    applyThemeToDom(nextResolved);
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {

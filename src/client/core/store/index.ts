@@ -37,6 +37,7 @@ export interface PublicTenant {
   name: string;
   branding: TenantBranding;
   logoUrl: string | null;
+  logoDarkUrl?: string | null;
   faviconUrl: string | null;
   promoBanners: PromoBanner[];
   storefrontFeatures: StorefrontFeatures;

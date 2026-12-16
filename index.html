@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111827" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#ffffff" />
     <meta
       name="description"
       content="Compra en línea de forma rápida y segura con envío a domicilio o recolección en tienda."
@@ -21,9 +22,17 @@
       (function () {
         try {
           var stored = localStorage.getItem('heccom_theme') || 'system';
-          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = stored === 'dark' || (stored === 'system' && prefersDark);
-          document.documentElement.classList.toggle('dark', isDark);
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
+          var isDark = resolved === 'dark';
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.setAttribute('data-theme', resolved);
+          root.style.colorScheme = resolved;
+          var metaCs = document.querySelector('meta[name="color-scheme"]');
+          if (metaCs) metaCs.setAttribute('content', resolved);
+          var metaTc = document.querySelector('meta[name="theme-color"]');
+          if (metaTc) metaTc.setAttribute('content', isDark ? '#0a0a0a' : '#ffffff');
         } catch (e) {}
       })();
     </script>

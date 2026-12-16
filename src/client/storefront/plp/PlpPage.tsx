@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type {
   ProductTile,
@@ -21,10 +21,9 @@ import {
   toggleAttributeValue,
 } from './plpParams';
 
-const ReviewsSection = lazy(() => import('../reviews/ReviewsSection'));
-
 const SORT_LABELS: Record<string, string> = {
   relevance: 'Destacados',
+  best_sellers: 'Más vendidos',
   newest: 'Más nuevos',
   price_asc: 'Precio: menor a mayor',
   price_desc: 'Precio: mayor a menor',
@@ -48,8 +47,6 @@ export function PlpPage() {
   const [error, setError] = useState<string | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [desktopCols, setDesktopCols] = useState<3 | 4>(4);
-  const [showReviews, setShowReviews] = useState(false);
-  const reviewsAnchorRef = useRef<HTMLDivElement>(null);
   const lastSignature = useRef<string | null>(null);
 
   const query = searchParams.get('q') ?? '';
@@ -61,27 +58,6 @@ export function PlpPage() {
   const currentPageSize = Number(searchParams.get('pageSize') || defaultPageSize);
   const attributeFilters = readAttributeFilters(searchParams);
   const paramsKey = searchParams.toString();
-
-  // Lazy mount de reseñas de la tienda solo al hacer scroll hacia abajo
-  useEffect(() => {
-    const node = reviewsAnchorRef.current;
-    if (!node || showReviews) return;
-    if (!('IntersectionObserver' in window)) {
-      setShowReviews(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setShowReviews(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '250px' }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [showReviews]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -217,10 +193,55 @@ export function PlpPage() {
         {/* Barra horizontal superior sticky de filtros (izq) y controles de vista/orden (der) */}
         <div
           style={{ top: 'var(--storefront-header-height, 104px)' }}
-          className="sticky z-20 -mx-4 -mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-white/10 dark:bg-neutral-950/95 sm:-mx-6 sm:px-6"
+          className="md:sticky z-20 -mx-4 -mt-6 border-b border-neutral-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-white/10 dark:bg-neutral-950/95 sm:-mx-6 sm:px-6 md:py-3"
         >
+          {/* Barra móvil (< md): 2 columnas iguales (Filtros | Ordenar) sin "Ver 12" */}
+          <div className="grid grid-cols-2 gap-2 md:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(true)}
+              aria-expanded={mobileFiltersOpen}
+              className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 text-sm font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+            >
+              <span>Filtros</span>
+              {activeChips.length > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-neutral-900 px-1 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+                  {activeChips.length}
+                </span>
+              )}
+            </button>
+
+            <div className="relative">
+              <label className="sr-only" htmlFor="plp-sort-mobile">
+                Ordenar por
+              </label>
+              <select
+                id="plp-sort-mobile"
+                value={sort}
+                onChange={(e) =>
+                  update(
+                    setSingleParam(
+                      searchParams,
+                      'sort',
+                      e.target.value === 'relevance' ? null : e.target.value
+                    )
+                  )
+                }
+                className="h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 py-0 text-sm font-medium leading-normal text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              >
+                {Object.entries(SORT_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Barra tablet/desktop (>= md): intacta */}
+          <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
           <div className="flex items-center gap-2">
-            {/* Botón móvil que abre el drawer de filtros */}
+            {/* Botón tablet (md..lg) que abre el drawer de filtros */}
             <button
               type="button"
               onClick={() => setMobileFiltersOpen(true)}
@@ -237,6 +258,28 @@ export function PlpPage() {
 
             {/* Barra de dropdowns horizontales en desktop */}
             <PlpFilterBar {...sharedFilterProps} />
+
+            {/* Filtro rápido: Más vendidos */}
+            <button
+              type="button"
+              aria-pressed={sort === 'best_sellers'}
+              onClick={() =>
+                update(
+                  setSingleParam(
+                    searchParams,
+                    'sort',
+                    sort === 'best_sellers' ? null : 'best_sellers'
+                  )
+                )
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                sort === 'best_sellers'
+                  ? 'border-orange-500 bg-orange-500 text-white shadow-xs'
+                  : 'border-neutral-300 bg-white text-neutral-700 hover:border-orange-400 hover:text-orange-600 dark:border-white/15 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-orange-400/60 dark:hover:text-orange-400'
+              }`}
+            >
+              <span>Más vendidos</span>
+            </button>
           </div>
 
           {/* Controles de cantidad, grid 3x3 / 4x4 y ordenamiento */}
@@ -320,6 +363,7 @@ export function PlpPage() {
                 </option>
               ))}
             </select>
+          </div>
           </div>
         </div>
 
@@ -415,17 +459,6 @@ export function PlpPage() {
         onClearAll={() => update(clearFilters(searchParams))}
         hasFilters={hasFilters}
       />
-
-      {/* Opiniones de la tienda cargadas bajo demanda al entrar al viewport */}
-      {tenant?.storefrontFeatures?.show_reviews !== false && (
-        <div ref={reviewsAnchorRef}>
-          {showReviews && (
-            <Suspense fallback={null}>
-              <ReviewsSection title="Opiniones de nuestros clientes" />
-            </Suspense>
-          )}
-        </div>
-      )}
     </section>
   );
 }

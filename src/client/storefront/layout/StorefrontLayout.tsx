@@ -4,7 +4,7 @@ import { CartProvider } from '../../core/store/CartProvider';
 import { CustomerAuthProvider, useCustomerAuth } from '../../core/store/CustomerAuthProvider';
 import { TenantProvider } from '../../core/store/TenantProvider';
 import { useCart, useTenant } from '../../core/store';
-import { ThemeToggle } from '../../core/theme/ThemeToggle';
+import { MobileThemeSegmented, ThemeToggle } from '../../core/theme/ThemeToggle';
 import { PromoBannerBar } from './PromoBannerBar';
 import { SearchBar } from './SearchBar';
 import { StorefrontFooter } from './StorefrontFooter';
@@ -43,14 +43,20 @@ function StorefrontShell() {
     if (!node) return;
 
     const measure = () => {
-      setHeaderHeight(Math.round(node.getBoundingClientRect().height));
+      setHeaderHeight(Math.ceil(node.getBoundingClientRect().height));
     };
     measure();
+    window.addEventListener('resize', measure);
 
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.removeEventListener('resize', measure);
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, [tenant?.categories?.length, mobileMenuOpen]);
 
   useEffect(() => {
@@ -60,6 +66,21 @@ function StorefrontShell() {
       }
     };
   }, []);
+
+  // Bloqueo de scroll del fondo y cierre con Escape para el Drawer móvil
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   if (status === 'error') {
     return (
@@ -116,22 +137,126 @@ function StorefrontShell() {
         ref={headerRef}
         className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95"
       >
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            {categories.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen((open) => !open)}
-                aria-label="Abrir menú de categorías"
-                aria-expanded={mobileMenuOpen}
-                className="rounded-lg border border-neutral-200 p-2 text-neutral-700 hover:bg-neutral-100 dark:border-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-800 md:hidden"
+        {/* HEADER MÓVIL COMPACTO (< md): exactamente 2 filas */}
+        <div className="mx-auto max-w-7xl px-3 pb-2.5 pt-1 md:hidden">
+          {/* Fila 1: Hamburguesa (izq) · Logo compacto (centro) · Carrito ícono+badge (der) */}
+          <div className="flex h-14 items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menú"
+              aria-expanded={mobileMenuOpen}
+              className="flex h-10 w-10 flex-none items-center justify-center rounded-xl text-neutral-700 transition hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
+            >
+              <svg
+                className="h-5 w-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                aria-hidden="true"
               >
-                <span className="block h-0.5 w-4 bg-current" />
-                <span className="mt-1 block h-0.5 w-4 bg-current" />
-                <span className="mt-1 block h-0.5 w-4 bg-current" />
-              </button>
-            )}
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
 
+            <Link
+              to="/"
+              className="flex min-w-0 flex-1 items-center justify-center gap-2 overflow-hidden px-1"
+            >
+              {tenant?.branding.brandMode === 'personal' ? (
+                <>
+                  {tenant.branding.avatarUrl ? (
+                    <img
+                      src={tenant.branding.avatarUrl}
+                      alt={tenant.branding.displayName || tenant.name}
+                      className="h-7 w-7 flex-none rounded-full object-cover ring-1 ring-neutral-200 dark:ring-white/15"
+                    />
+                  ) : (
+                    <span
+                      className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-[11px] font-bold text-white"
+                      style={{ backgroundColor: primary }}
+                    >
+                      {(tenant.branding.displayName || tenant.name).slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="truncate text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                    {tenant.branding.displayName || tenant.name}
+                  </span>
+                </>
+              ) : tenant?.logoUrl ? (
+                tenant.logoDarkUrl ? (
+                  <>
+                    <img
+                      src={tenant.logoUrl}
+                      alt={tenant.name}
+                      className="max-h-7 w-auto max-w-[160px] object-contain dark:hidden"
+                    />
+                    <img
+                      src={tenant.logoDarkUrl}
+                      alt={tenant.name}
+                      className="hidden max-h-7 w-auto max-w-[160px] object-contain dark:block"
+                    />
+                  </>
+                ) : (
+                  <span className="inline-flex items-center transition-colors dark:rounded-lg dark:bg-white/90 dark:px-2 dark:py-0.5">
+                    <img
+                      src={tenant.logoUrl}
+                      alt={tenant.name}
+                      className="max-h-7 w-auto max-w-[152px] object-contain"
+                    />
+                  </span>
+                )
+              ) : (
+                <span
+                  className="truncate text-base font-bold tracking-tight"
+                  style={{ color: primary }}
+                >
+                  {tenant?.name ?? 'Cargando...'}
+                </span>
+              )}
+            </Link>
+
+            <Link
+              to="/cart"
+              aria-label={`Carrito con ${itemCount} productos`}
+              className="relative flex h-10 w-10 flex-none items-center justify-center rounded-xl text-neutral-800 transition hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-neutral-800"
+            >
+              <svg
+                className="h-5 w-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.9}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="21" r="1" />
+                <circle cx="20" cy="21" r="1" />
+                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+              </svg>
+              {itemCount > 0 && (
+                <span
+                  className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white"
+                  style={{ backgroundColor: primary }}
+                >
+                  {itemCount > 99 ? '99+' : itemCount}
+                </span>
+              )}
+            </Link>
+          </div>
+
+          {/* Fila 2: Buscador compacto de ancho completo */}
+          <div className="w-full">
+            <SearchBar />
+          </div>
+        </div>
+
+        {/* HEADER DESKTOP (>= md): intacto */}
+        <div className="mx-auto hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3 md:flex">
+          <div className="flex items-center gap-2.5">
             <Link to="/" className="flex min-w-0 items-center gap-2.5">
               {tenant?.branding.brandMode === 'personal' ? (
                 <>
@@ -161,11 +286,28 @@ function StorefrontShell() {
                   </span>
                 </>
               ) : tenant?.logoUrl ? (
-                <img
-                  src={tenant.logoUrl}
-                  alt={tenant.name}
-                  className="h-10 w-auto object-contain"
-                />
+                tenant.logoDarkUrl ? (
+                  <>
+                    <img
+                      src={tenant.logoUrl}
+                      alt={tenant.name}
+                      className="h-10 w-auto object-contain dark:hidden"
+                    />
+                    <img
+                      src={tenant.logoDarkUrl}
+                      alt={tenant.name}
+                      className="hidden h-10 w-auto object-contain dark:block"
+                    />
+                  </>
+                ) : (
+                  <span className="inline-flex items-center transition-colors dark:rounded-lg dark:bg-white/90 dark:px-2.5 dark:py-1">
+                    <img
+                      src={tenant.logoUrl}
+                      alt={tenant.name}
+                      className="h-9 w-auto object-contain md:h-10"
+                    />
+                  </span>
+                )
               ) : (
                 <span
                   className="truncate text-lg font-bold tracking-tight"
@@ -177,7 +319,7 @@ function StorefrontShell() {
             </Link>
           </div>
 
-          <div className="order-last w-full md:order-none md:max-w-md md:flex-1">
+          <div className="max-w-md flex-1">
             <SearchBar />
           </div>
 
@@ -199,7 +341,7 @@ function StorefrontShell() {
                   >
                     {(customer.firstName || customer.name).slice(0, 2).toUpperCase()}
                   </span>
-                  <span className="hidden max-w-[90px] truncate sm:inline">
+                  <span className="max-w-[90px] truncate">
                     {customer.firstName || customer.name.split(' ')[0]}
                   </span>
                 </button>
@@ -267,11 +409,11 @@ function StorefrontShell() {
                   <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                   <circle cx="12" cy="7" r="4" />
                 </svg>
-                <span className="hidden sm:inline">Cuenta</span>
+                <span>Cuenta</span>
               </Link>
             )}
 
-            {/* Contenedor de Carrito + Popover en Hover (desktop); clic/touch navega directo a /cart */}
+            {/* Contenedor de Carrito + Popover en Hover (desktop); clic navega directo a /cart */}
             <div
               className="relative"
               onMouseEnter={handleCartMouseEnter}
@@ -288,7 +430,7 @@ function StorefrontShell() {
               </Link>
 
               {miniCartMounted && (
-                <div className="hidden md:block">
+                <div>
                   <Suspense fallback={null}>
                     <MiniCartDrawer isOpen={miniCartOpen} onClose={closeMiniCart} />
                   </Suspense>
@@ -337,51 +479,193 @@ function StorefrontShell() {
             </div>
           </nav>
         )}
-
-        {/* Menú hamburguesa móvil */}
-        {mobileMenuOpen && categories.length > 0 && (
-          <nav
-            aria-label="Menú móvil de categorías"
-            className="border-t border-neutral-100 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-950 md:hidden"
-          >
-            <ul className="space-y-1 text-sm">
-              <li>
-                <Link
-                  to="/"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="block rounded-lg px-3 py-2 font-medium text-neutral-900 hover:bg-neutral-50 dark:text-neutral-100 dark:hover:bg-neutral-900"
-                >
-                  Todo el catálogo
-                </Link>
-              </li>
-              {categories.map((cat) => (
-                <li key={cat.id}>
-                  <Link
-                    to={`/?category=${cat.slug}`}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`block rounded-lg px-3 py-2 font-medium hover:bg-neutral-50 dark:hover:bg-neutral-900 ${
-                      activeCategory === cat.slug
-                        ? 'bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-white'
-                        : 'text-neutral-700 dark:text-neutral-300'
-                    }`}
-                  >
-                    {cat.name}
-                  </Link>
-                </li>
-              ))}
-              <li>
-                <Link
-                  to="/?onSale=true"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="block rounded-lg px-3 py-2 font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                >
-                  Ofertas
-                </Link>
-              </li>
-            </ul>
-          </nav>
-        )}
       </header>
+
+      {/* DRAWER LATERAL MÓVIL (Cuenta · BM · Categorías · Preferencias) */}
+      {mobileMenuOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú de navegación"
+          className="fixed inset-0 z-50 flex md:hidden"
+        >
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+
+          {/* Panel lateral */}
+          <aside className="relative z-10 flex h-full w-[85vw] max-w-xs flex-col bg-white shadow-2xl dark:bg-neutral-950">
+            {/* Cabecera del Drawer */}
+            <div className="flex h-14 flex-none items-center justify-between border-b border-neutral-200 px-4 dark:border-neutral-800">
+              <span className="truncate text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                {tenant?.branding.brandMode === 'personal'
+                  ? tenant.branding.displayName || tenant.name
+                  : tenant?.name ?? 'Menú'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Cerrar menú"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Contenido desplazable */}
+            <div className="flex-1 overflow-y-auto divide-y divide-neutral-200 dark:divide-neutral-800">
+              {/* 1. Cuenta */}
+              <div className="p-4">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+                  Cuenta
+                </p>
+                {isAuthenticated && customer ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2.5 rounded-xl bg-neutral-50 p-2.5 dark:bg-neutral-900">
+                      <span
+                        className="flex h-9 w-9 flex-none items-center justify-center rounded-full text-xs font-bold text-white"
+                        style={{ backgroundColor: primary }}
+                      >
+                        {(customer.firstName || customer.name).slice(0, 2).toUpperCase()}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-neutral-900 dark:text-neutral-100">
+                          {customer.name}
+                        </p>
+                        <p className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {customer.email}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="space-y-0.5 text-sm">
+                      <Link
+                        to="/account/orders"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                      >
+                        Mis pedidos
+                      </Link>
+                      <Link
+                        to="/account/profile"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                      >
+                        Mi perfil
+                      </Link>
+                      <Link
+                        to="/account/addresses"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                      >
+                        Mis direcciones
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          logout();
+                        }}
+                        className="flex min-h-[40px] w-full items-center rounded-lg px-2.5 text-left font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                      >
+                        Cerrar sesión
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <Link
+                    to="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex min-h-[44px] w-full items-center justify-center rounded-xl px-4 text-xs font-semibold text-white transition hover:opacity-90"
+                    style={{ backgroundColor: primary }}
+                  >
+                    Iniciar sesión / Crear cuenta
+                  </Link>
+                )}
+              </div>
+
+              {/* 2. Acceso a Business Manager (solo roles administrativos) */}
+              {canAccessBm && (
+                <div className="p-4">
+                  <Link
+                    to={bmUrl}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex min-h-[42px] items-center justify-between rounded-xl border border-sky-200 bg-sky-50 px-3.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-300"
+                  >
+                    <span>Business Manager</span>
+                    <span aria-hidden="true">↗</span>
+                  </Link>
+                </div>
+              )}
+
+              {/* 3. Categorías */}
+              <nav aria-label="Categorías de la tienda" className="p-4">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+                  Categorías
+                </p>
+                <ul className="space-y-0.5 text-sm">
+                  <li>
+                    <Link
+                      to="/"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex min-h-[40px] items-center rounded-lg px-2.5 font-medium ${
+                        !activeCategory
+                          ? 'bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-white'
+                          : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900'
+                      }`}
+                    >
+                      Todo el catálogo
+                    </Link>
+                  </li>
+                  {categories.map((cat) => (
+                    <li key={cat.id}>
+                      <Link
+                        to={`/?category=${cat.slug}`}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex min-h-[40px] items-center rounded-lg px-2.5 font-medium ${
+                          activeCategory === cat.slug
+                            ? 'bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-white'
+                            : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900'
+                        }`}
+                      >
+                        {cat.name}
+                      </Link>
+                    </li>
+                  ))}
+                  <li>
+                    <Link
+                      to="/?sort=best_sellers"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex min-h-[40px] items-center rounded-lg px-2.5 font-semibold text-orange-600 hover:bg-orange-50 dark:text-orange-400 dark:hover:bg-orange-950/30"
+                    >
+                      Más vendidos
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/?onSale=true"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex min-h-[40px] items-center rounded-lg px-2.5 font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                    >
+                      Ofertas
+                    </Link>
+                  </li>
+                </ul>
+              </nav>
+            </div>
+
+            {/* 4. Preferencias (abajo): Modo Claro / Oscuro */}
+            <div className="flex-none border-t border-neutral-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] dark:border-neutral-800">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+                Preferencias
+              </p>
+              <MobileThemeSegmented />
+            </div>
+          </aside>
+        </div>
+      )}
 
       {disabledNotice && (
         <div

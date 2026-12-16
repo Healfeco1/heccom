@@ -97,7 +97,7 @@ export function ThemeToggle() {
         aria-label={`Tema actual: ${currentOption.label}. Cambiar tema`}
         aria-expanded={open}
         title={`Tema: ${currentOption.label}`}
-        className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-800 transition hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
       >
         <CurrentIcon />
       </button>
@@ -135,6 +135,50 @@ export function ThemeToggle() {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Control directo de tema Claro / Oscuro para el Drawer móvil (sin dropdown flotante).
+ * Al alternar, fija explícitamente `'light'` o `'dark'` en localStorage sobrescribiendo el tema del SO.
+ */
+export function MobileThemeSegmented() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+
+  return (
+    <div
+      role="group"
+      aria-label="Apariencia"
+      className="grid grid-cols-2 gap-1.5 rounded-xl border border-neutral-200 bg-neutral-100 p-1 dark:border-neutral-700 dark:bg-neutral-900"
+    >
+      <button
+        type="button"
+        aria-pressed={!isDark}
+        onClick={() => setTheme('light')}
+        className={`flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+          !isDark
+            ? 'bg-white text-neutral-900 shadow-sm ring-1 ring-neutral-200'
+            : 'bg-neutral-800/80 text-neutral-100 hover:bg-neutral-700 hover:text-white'
+        }`}
+      >
+        <SunIcon />
+        <span>Modo claro</span>
+      </button>
+      <button
+        type="button"
+        aria-pressed={isDark}
+        onClick={() => setTheme('dark')}
+        className={`flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+          isDark
+            ? 'bg-white text-neutral-950 shadow-sm'
+            : 'text-neutral-700 hover:bg-white/70 hover:text-neutral-900'
+        }`}
+      >
+        <MoonIcon />
+        <span>Modo oscuro</span>
+      </button>
     </div>
   );
 }

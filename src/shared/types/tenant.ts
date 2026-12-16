@@ -49,6 +49,7 @@ export type TenantBrandMode = 'logo' | 'personal';
 export interface TenantBranding {
   brandMode?: TenantBrandMode;
   logoPath?: string | null;
+  logoDarkPath?: string | null;
   faviconPath?: string | null;
   avatarUrl?: string | null;
   displayName?: string | null;

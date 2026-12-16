@@ -64,6 +64,7 @@ export async function getPublicTenant(
         bmSessionTimeoutMinutes: tenant.bm_session_timeout_minutes ?? 240,
         branding: settings?.branding ?? {},
         logoUrl: settings?.branding?.logoPath ?? null,
+        logoDarkUrl: settings?.branding?.logoDarkPath ?? null,
         faviconUrl: settings?.favicon_url ?? settings?.branding?.faviconPath ?? null,
         promoBanners: (settings?.promo_banners ?? [])
           .filter((b) => b.active !== false && Boolean(b.text?.trim()))

@@ -105,7 +105,7 @@ export function PromoBannerBar({ banners, backgroundColor }: PromoBannerBarProps
       aria-roledescription="carousel"
       aria-label="Anuncios y promociones"
     >
-      <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-1.5 text-xs font-medium sm:text-sm">
+      <div className="mx-auto flex max-w-2xl items-center gap-1.5 px-3 py-1.5 text-xs font-medium leading-tight sm:gap-2 sm:px-4 md:text-sm">
         {hasMultiple && (
           <button
             type="button"
@@ -125,10 +125,10 @@ export function PromoBannerBar({ banners, backgroundColor }: PromoBannerBarProps
             {activeBanners.map((banner, i) => (
               <div
                 key={banner.id ?? `${i}-${banner.text}`}
-                className="w-full shrink-0 px-2 text-center"
+                className="flex w-full shrink-0 items-center justify-center px-1 text-center md:px-2"
                 aria-hidden={i !== safeIndex}
               >
-                <span className="inline-block max-w-full truncate align-middle no-underline">
+                <span className="line-clamp-2 max-w-full text-xs leading-tight no-underline md:line-clamp-none md:truncate md:text-sm">
                   {banner.text}
                 </span>
               </div>
