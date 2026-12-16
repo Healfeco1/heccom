@@ -28,6 +28,7 @@ import { loadCatalogIndex } from '../engines/productEngine.js';
 import { promoEngine } from '../engines/promoEngine.js';
 import { invalidateDashboardCache } from './admin/dashboard.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { listShippingMethods } from '../db/orderingConfigStore.js';
 import { buildCartViewModel } from '../models/cartModel.js';
 import { formatCurrency } from '../models/productTileModel.js';
 import { resolveCartSessionToken } from './cart.js';
@@ -150,13 +151,32 @@ export async function placeOrder(
       loadCatalogIndex(tenantId),
     ]);
 
+    const shippingMethods = listShippingMethods(tenantId, settings).filter((m) => m.active);
+    const defaultDelivery =
+      shippingMethods.find((m) => m.fulfillmentType === 'delivery' && m.isDefault) ??
+      shippingMethods.find((m) => m.fulfillmentType === 'delivery');
+    const baseShippingCents =
+      payload.fulfillmentMethod === 'delivery' ? (defaultDelivery?.baseCostCents ?? 0) : 0;
+    const freeShippingMinCents =
+      payload.fulfillmentMethod === 'delivery'
+        ? (settings.free_shipping_min_cents ?? defaultDelivery?.freeOverCents ?? null)
+        : null;
+
     const cartView = await buildCartViewModel(cart, index, {
       currency: settings.currency,
       locale: settings.locale,
+      shippingCents: baseShippingCents,
+      freeShippingMinCents,
+      maxOrderQty: settings.max_order_qty,
     });
 
     if (cartView.items.length === 0) {
       throw new AppError(400, 'CART_EMPTY', 'Tu carrito está vacío');
+    }
+
+    // Re-validar cupones aplicados antes de confirmar (evita completar con cupones expirados/inactivos o bajo el mínimo)
+    for (const couponCode of cart.appliedCoupons) {
+      await promoEngine.validateCoupon(tenantId, couponCode, cartView.totals.subtotalCents);
     }
 
     // 0. Bloquear/convertir el carrito de forma atómica ANTES de descontar stock o crear orden

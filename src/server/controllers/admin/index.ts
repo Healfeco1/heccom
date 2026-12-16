@@ -143,11 +143,46 @@ adminRouter.post('/ordering/payment-methods', requireAdminPermission('orders', '
 adminRouter.put('/ordering/payment-methods/:id', requireAdminPermission('orders', 'write'), upsertPaymentMethod);
 adminRouter.delete('/ordering/payment-methods/:id', requireAdminPermission('orders', 'write'), removePaymentMethod);
 
-// Configuración de tienda y System Objects (settings)
+// Configuración de tienda y System Objects (settings; /tenant/settings permite también cms para AdminBannersPage)
 adminRouter.get('/settings', requireAdminPermission('settings', 'read'), getSettings);
 adminRouter.patch('/settings', requireAdminPermission('settings', 'write'), updateSettings);
-adminRouter.get('/tenant/settings', requireAdminPermission('settings', 'read'), getSettings);
-adminRouter.put('/tenant/settings', requireAdminPermission('settings', 'write'), updateSettings);
+adminRouter.get('/tenant/settings', (req, res) => {
+  const user = req.adminUser;
+  const allowed =
+    user?.role === 'super_admin' ||
+    Boolean(user?.permissions?.settings?.read) ||
+    Boolean(user?.permissions?.cms?.read);
+  if (!allowed) {
+    res.status(403).json({
+      error: {
+        code: 'ADMIN_FORBIDDEN',
+        message: 'No tienes permisos para consultar la configuración del sitio.',
+      },
+    });
+    return;
+  }
+  return getSettings(req, res);
+});
+adminRouter.put('/tenant/settings', (req, res, next) => {
+  const user = req.adminUser;
+  const canWriteSettings =
+    user?.role === 'super_admin' || Boolean(user?.permissions?.settings?.write);
+  const canWriteCms = Boolean(user?.permissions?.cms?.write);
+  const bodyKeys = Object.keys((req.body ?? {}) as Record<string, unknown>);
+  const isBannersOnly =
+    bodyKeys.length > 0 && bodyKeys.every((k) => k === 'promo_banners');
+
+  if (!canWriteSettings && !(canWriteCms && isBannersOnly)) {
+    res.status(403).json({
+      error: {
+        code: 'ADMIN_FORBIDDEN',
+        message: 'No tienes permisos para modificar esta configuración.',
+      },
+    });
+    return;
+  }
+  return updateSettings(req, res, next);
+});
 adminRouter.get('/system-objects', requireAdminPermission('settings', 'read'), getSystemObjects);
 adminRouter.get('/system-objects/:objectType', requireAdminPermission('settings', 'read'), getSystemObject);
 adminRouter.post('/system-objects/:objectType/attributes', requireAdminPermission('settings', 'write'), createSystemObjectAttribute);

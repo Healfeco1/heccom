@@ -16,6 +16,7 @@ export interface BuildCartOptions {
   currency?: string;
   locale?: string;
   shippingCents?: number;
+  freeShippingMinCents?: number | null;
   maxOrderQty?: number;
 }
 
@@ -126,8 +127,16 @@ export async function buildCartViewModel(
     locale,
   });
 
-  const shippingCents = Math.max(0, baseShippingCents - promoResult.shippingDiscountCents);
   const discountCents = promoResult.orderDiscountCents;
+  const effectiveSubtotalCents = Math.max(0, subtotalCents - discountCents);
+  const freeMin =
+    typeof options.freeShippingMinCents === 'number' && options.freeShippingMinCents > 0
+      ? options.freeShippingMinCents
+      : null;
+  const qualifiesFreeShipping = freeMin !== null && effectiveSubtotalCents >= freeMin;
+  const shippingCents = qualifiesFreeShipping
+    ? 0
+    : Math.max(0, baseShippingCents - promoResult.shippingDiscountCents);
   const totalCents = Math.max(0, subtotalCents - discountCents + shippingCents);
   const itemCount = resolvedItems.reduce((sum, item) => sum + item.quantity, 0);
 

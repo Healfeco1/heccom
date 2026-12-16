@@ -233,7 +233,10 @@ export function CartPage() {
             </h2>
 
             <FreeShippingBar
-              subtotalCents={cart?.totals.subtotalCents ?? 0}
+              subtotalCents={Math.max(
+                0,
+                (cart?.totals.subtotalCents ?? 0) - (cart?.totals.discountCents ?? 0)
+              )}
               freeShippingMinCents={tenant?.freeShippingMinCents}
               deliveryEnabled={tenant?.deliveryEnabled}
               currency={tenant?.currency}

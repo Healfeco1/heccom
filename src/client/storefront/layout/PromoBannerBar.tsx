@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { PromoBanner } from '@shared/types/index';
 
 interface PromoBannerBarProps {
@@ -122,17 +123,43 @@ export function PromoBannerBar({ banners, backgroundColor }: PromoBannerBarProps
             className="flex transition-transform duration-500 ease-in-out"
             style={{ transform: `translateX(-${safeIndex * 100}%)` }}
           >
-            {activeBanners.map((banner, i) => (
-              <div
-                key={banner.id ?? `${i}-${banner.text}`}
-                className="flex w-full shrink-0 items-center justify-center px-1 text-center md:px-2"
-                aria-hidden={i !== safeIndex}
-              >
-                <span className="line-clamp-2 max-w-full text-xs leading-tight no-underline md:line-clamp-none md:truncate md:text-sm">
-                  {banner.text}
-                </span>
-              </div>
-            ))}
+            {activeBanners.map((banner, i) => {
+              const targetUrl = (banner.url ?? banner.link ?? '').trim();
+              const isInternal = targetUrl.startsWith('/');
+              const isExternal = /^https?:\/\//i.test(targetUrl);
+              const textClasses =
+                'line-clamp-2 max-w-full text-xs leading-tight md:line-clamp-none md:truncate md:text-sm';
+
+              return (
+                <div
+                  key={banner.id ?? `${i}-${banner.text}`}
+                  className="flex w-full shrink-0 items-center justify-center px-1 text-center md:px-2"
+                  aria-hidden={i !== safeIndex}
+                >
+                  {isInternal ? (
+                    <Link
+                      to={targetUrl}
+                      tabIndex={i === safeIndex ? 0 : -1}
+                      className={`${textClasses} underline-offset-2 hover:underline`}
+                    >
+                      {banner.text}
+                    </Link>
+                  ) : isExternal ? (
+                    <a
+                      href={targetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      tabIndex={i === safeIndex ? 0 : -1}
+                      className={`${textClasses} underline-offset-2 hover:underline`}
+                    >
+                      {banner.text}
+                    </a>
+                  ) : (
+                    <span className={`${textClasses} no-underline`}>{banner.text}</span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 
