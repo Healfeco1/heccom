@@ -58,17 +58,43 @@ src/
 - **Regla de aislamiento de bundles:** Ningún archivo bajo `src/client/core/` o `src/client/storefront/` debe importar estáticamente desde `src/client/admin/`.
 - **Regla de aislamiento de datos (RLS):** Toda tabla multi-tenant incluye `tenant_id NOT NULL` y políticas RLS basadas en `public.current_tenant_id()` / `public.is_tenant_admin(tenant_id)` / `public.is_tenant_owner(tenant_id)`.
 
-## 6. Auto-QA Obligatorio
-Esta regla aplica en **todas las tareas futuras, sin excepción**:
+## 6. Estándar Profesional de Auto-QA Obligatorio
+Esta regla aplica en **todas las tareas futuras, sin excepción**. No te limites a verificar únicamente lo que el usuario menciona; debes auditar proactivamente estas **8 dimensiones** en cada entrega antes de decir "listo":
 
-1. **Nunca dar una tarea por terminada solo con `typecheck` y `build`.** Compilar no garantiza que funcione.
-2. **Probar realmente lo que se acaba de cambiar antes de responder:**
-   - **Lógica / helpers:** Ejecutar un script o test con casos válidos e inválidos (casos límite).
-   - **Backend / API:** Levantar el servidor local (si no está corriendo) y probar los endpoints modificados con peticiones HTTP reales (`curl` o script), verificando códigos de estado y respuestas.
-   - **Frontend / UI:** Si hay herramienta de navegador o Playwright disponible, abrir la vista modificada, probar el flujo completo y revisar que no haya errores en consola ni en red.
-3. **Higiene de datos:** Ejecutar pruebas **solo contra `dev`** (nunca contra `prod`) y eliminar cualquier registro de prueba creado durante el QA.
-4. **Ciclo de corrección:** Si alguna prueba falla, corregir el código y volver a probar hasta que todo pase.
-5. **Reporte obligatorio:** Incluir siempre al final de la respuesta una sección **"Resultados de Auto-QA"** con cada caso probado y su estado (`PASS` / `FAIL`).
+1. **Principio de Evidencia Real (Cero Asunciones):**
+   - Que compile (`typecheck`, `build`) o pasen tests unitarios **NO** significa que funcione.
+   - Verifica el comportamiento real en navegador (DOM, estilos computados, red y base de datos). Si algo no pudiste probarlo en ejecución real, decláralo explícitamente como **`NO VERIFICADO`** en lugar de marcarlo como `PASS`.
+2. **Auditoría Visual, Responsive y Colisiones (`390x844` y `1440x900`):**
+   - Cero desbordamiento horizontal (`scrollWidth <= innerWidth`).
+   - Hit-testing real en botones/inputs clave: ningún elemento fijo o flotante (drawers, dropdowns, sticky bars, FABs, toasts) puede tapar ni interceptar clics de otro elemento.
+   - Áreas táctiles cómodas en móvil (mínimo `40–44px`), sin encabezados inflados ni textos cortados o duplicados.
+   - Todo modal/drawer debe bloquear el scroll del fondo, cerrarse con `Escape` y al tocar el backdrop.
+3. **Matriz de los 5 Estados en cada pantalla/componente:**
+   - **Loading:** sin parpadeos bruscos ni spinners infinitos.
+   - **Empty:** con 0 datos (0 reseñas, 0 ventas, carrito vacío, sin resultados) no debe mostrar bloques rotos ni vacíos.
+   - **Error:** ante fallos de red (`500`) o validación (`400`), mostrar mensaje claro y recuperable sin pantalla blanca.
+   - **Success:** feedback visual claro y estado actualizado.
+   - **Edge cases:** textos muy largos, cantidades extremas, doble clic rápido (evitar race conditions o envíos duplicados).
+4. **Temas (Light/Dark), Contraste y Accesibilidad:**
+   - Probar emulando OS en `colorScheme: 'dark'` y `'light'`.
+   - Verificar con `getComputedStyle` que el cambio de tema altera colores reales (fondo, tarjetas, inputs, texto) y mantiene contraste legible en toda la app.
+   - Botones de solo ícono deben tener `aria-label` y foco visible.
+5. **Persistencia, Navegación y Regresión (Smoke Test):**
+   - Recargar la página (`F5`) debe conservar sesión, carrito, tema elegido y filtros de URL sin perder estado.
+   - Botones Atrás/Adelante del navegador deben funcionar correctamente.
+   - Al tocar un módulo, correr un smoke test rápido del flujo crítico completo (`Home → PLP → PDP → Carrito → Checkout → Cuenta → BM`) para asegurar cero regresiones.
+6. **Consola, Red, Media y Rendimiento:**
+   - Cero `console.error` y cero `pageerror` no capturados.
+   - Cero peticiones HTTP `4xx`/`5xx` inesperadas y sin llamadas duplicadas innecesarias al montar componentes.
+   - Cero imágenes rotas (`naturalWidth > 0`) en todas las vistas.
+7. **Seguridad, Multi-tenant, DB e Higiene:**
+   - Aislamiento estricto por `tenant_id` y permisos RBAC (`401`/`403`).
+   - Correr `db:status:dev` antes de probar; **NUNCA** migrar `dev` ni `prod` sin autorización explícita del usuario en ese mismo turno.
+   - Limpiar al 100% los datos de prueba en `dev`; **NUNCA** tocar `heccom-prod`.
+8. **Regla de Aprendizaje Continuo (Post-Mortem):**
+   - Cada vez que el usuario reporte un bug que se le pasó al QA, además de corregirlo, debes identificar la **CLASE GENERAL** del error (ej. colisión de `z-index`, override de CSS del SO, estado desincronizado) y revisar todo el proyecto buscando si ese mismo patrón falla en otras pantallas.
+9. **Reporte obligatorio:**
+   - Incluir siempre al final de la respuesta una sección **"Resultados de Auto-QA"** con cada caso probado y su estado (`PASS` / `FAIL` / `NO VERIFICADO`).
 
 ## 7. Regla de Migraciones de Base de Datos (Autorización Explícita)
 - **NUNCA** ejecutar `npm run db:migrate:dev` ni `npm run db:migrate:prod` sin **autorización explícita del usuario en ese mismo turno**.
