@@ -5,6 +5,7 @@ import { AppError } from '../../middlewares/errorHandler.js';
 import { recordSecurityAudit } from '../../security/authSecurity.js';
 import { assertValidUuid } from '../../utils/uuid.js';
 import { invalidateDashboardCache } from './dashboard.js';
+import { invalidateSalesMetricsCache } from '../../engines/salesMetricsEngine.js';
 
 const VALID_PAYMENT_STATUSES = new Set(['pending', 'paid', 'cancelled', 'refunded', 'failed']);
 const VALID_FULFILLMENT_STATUSES = new Set([
@@ -321,6 +322,7 @@ export async function updateOrder(req: Request, res: Response, next: NextFunctio
     });
 
     invalidateDashboardCache(req.tenantId);
+    invalidateSalesMetricsCache(req.tenantId);
 
     res.json({
       order: {

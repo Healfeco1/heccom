@@ -7,6 +7,8 @@ interface ReviewsSectionProps {
   productId?: string;
   productSlug?: string;
   title?: string;
+  /** Datos precargados desde PDP para evitar una segunda petición HTTP. */
+  initialData?: ReviewsResponse | null;
 }
 
 const REVIEWS_PER_SLIDE = 3;
@@ -43,14 +45,22 @@ export function ReviewsSection({
   productId,
   productSlug,
   title = 'Opiniones de clientes',
+  initialData,
 }: ReviewsSectionProps) {
-  const [data, setData] = useState<ReviewsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<ReviewsResponse | null>(initialData ?? null);
+  const [loading, setLoading] = useState(initialData === undefined);
   const [slidePage, setSlidePage] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [votedIds, setVotedIds] = useState<Set<string>>(() => loadVotedHelpfulIds());
 
   useEffect(() => {
+    if (initialData !== undefined) {
+      setData(initialData);
+      setLoading(false);
+      setSlidePage(0);
+      return;
+    }
+
     const controller = new AbortController();
     setLoading(true);
     setSlidePage(0);
@@ -68,7 +78,7 @@ export function ReviewsSection({
       });
 
     return () => controller.abort();
-  }, [productId, productSlug]);
+  }, [productId, productSlug, initialData]);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -104,14 +114,10 @@ export function ReviewsSection({
   };
 
   if (loading && !data) {
-    return (
-      <section className="border-t border-neutral-200 pt-8 dark:border-white/10">
-        <div className="h-32 animate-pulse rounded-2xl bg-neutral-100 dark:bg-neutral-900" />
-      </section>
-    );
+    return null;
   }
 
-  if (!data || data.reviews.length === 0) return null;
+  if (!data || data.reviews.length === 0 || data.summary.totalReviews === 0) return null;
 
   const { summary, reviews } = data;
   const totalSlides = Math.max(1, Math.ceil(reviews.length / REVIEWS_PER_SLIDE));

@@ -1,5 +1,6 @@
 import { getDisImageUrl } from '../../shared/helpers/disImageHelper.js';
 import type {
+  ProductCategoryRank,
   ProductInventory,
   ProductPrice,
   ProductSwatch,
@@ -24,6 +25,9 @@ export interface ProductTileSourceRow {
   ats?: number | null;
   perpetual?: boolean | null;
   swatches?: ProductSwatch[];
+  sold_count?: number;
+  category_rank?: ProductCategoryRank | null;
+  is_best_seller?: boolean;
 }
 
 export function formatCurrency(
@@ -110,5 +114,8 @@ export function buildProductTileModel(
     price: buildProductPrice(row.list_price_cents, row.sale_price_cents, currency, locale),
     inventory: buildProductInventory(row.ats, row.perpetual),
     swatches: row.swatches ?? [],
+    soldCount: row.sold_count ?? 0,
+    categoryRank: row.category_rank ?? null,
+    isBestSeller: Boolean(row.is_best_seller),
   };
 }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authAdmin, requireAdminPermission } from '../../middlewares/authAdmin.js';
 import { authRateLimiter } from '../../middlewares/rateLimit.js';
 import { getAdminMe, loginAdmin, logoutAdmin } from './auth.js';
+import { listAdminBestSellers } from './bestSellers.js';
 import {
   createAdminCategory,
   deleteAdminCategory,
@@ -117,6 +118,7 @@ adminRouter.delete('/products/:id', requireAdminPermission('catalog', 'write'), 
 adminRouter.get('/inventory', requireAdminPermission('catalog', 'read'), listInventory);
 
 // Categorías (catalog)
+adminRouter.get('/catalog/best-sellers', requireAdminPermission('catalog', 'write'), listAdminBestSellers);
 adminRouter.get('/categories', requireAdminPermission('catalog', 'read'), listAdminCategories);
 adminRouter.post('/categories', requireAdminPermission('catalog', 'write'), createAdminCategory);
 adminRouter.patch('/categories/:id', requireAdminPermission('catalog', 'write'), updateAdminCategory);

@@ -51,6 +51,13 @@ const MERCHANT_TOOLS_GROUPS: BmMenuGroup[] = [
         keywords: 'catalogos categorias storefront menu navegacion',
       },
       {
+        to: '/admin/catalog/best-sellers',
+        label: 'Más vendidos',
+        section: 'Merchant Tools',
+        group: 'Productos y Catálogos',
+        keywords: 'mas vendidos best sellers ranking ventas unidades ingresos top',
+      },
+      {
         to: '/admin/catalog/import-export',
         label: 'Importar y Exportar',
         section: 'Merchant Tools',

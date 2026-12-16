@@ -65,6 +65,12 @@ export interface ProductCategoryRef {
   name: string;
 }
 
+export interface ProductCategoryRank {
+  position: number;
+  categorySlug: string;
+  categoryName: string;
+}
+
 export interface ProductTile {
   id: string;
   slug: string;
@@ -85,6 +91,12 @@ export interface ProductTile {
   priceFrom: boolean;
   inventory: ProductInventory;
   swatches: ProductSwatch[];
+  /** Unidades vendidas en pedidos pagados/completados (0 si no tiene ventas). */
+  soldCount?: number;
+  /** Posición en el ranking de su categoría (si tiene al menos 1 venta). */
+  categoryRank?: ProductCategoryRank | null;
+  /** `true` cuando está en el Top 3 de su categoría con al menos 1 venta. */
+  isBestSeller?: boolean;
 }
 
 export interface ProductFull extends ProductTile {

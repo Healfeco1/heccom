@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getDisImageProps } from '@shared/helpers/disImageHelper';
+import { formatSoldCount } from '@shared/helpers/soldCountFormatter';
 import type { ProductTile } from '@shared/types/index';
 import { prefetchPublicGet } from '../../core/apiClient';
 
@@ -18,6 +19,7 @@ export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; ea
       : null;
 
   const outOfStock = !tile.inventory.inStock;
+  const soldLabel = formatSoldCount(tile.soldCount);
   const visibleSwatches = tile.swatches.slice(0, 5);
   const extraSwatches = tile.swatches.length - visibleSwatches.length;
 
@@ -52,11 +54,18 @@ export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; ea
           />
         )}
 
-        {tile.price.onSale && (
-          <span className="absolute left-2 top-2 z-10 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">
-            Oferta
-          </span>
-        )}
+        <div className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
+          {tile.isBestSeller && (
+            <span className="rounded bg-orange-500 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-xs">
+              Más vendido
+            </span>
+          )}
+          {tile.price.onSale && (
+            <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">
+              Oferta
+            </span>
+          )}
+        </div>
         {outOfStock && (
           <span className="absolute right-2 top-2 z-10 rounded-full bg-gray-900 px-2 py-0.5 text-xs font-semibold text-white">
             Agotado
@@ -142,6 +151,10 @@ export function ProductTileCard({ tile, eager = false }: { tile: ProductTile; ea
             </s>
           )}
         </p>
+
+        {soldLabel && (
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">{soldLabel}</p>
+        )}
       </div>
     </article>
   );

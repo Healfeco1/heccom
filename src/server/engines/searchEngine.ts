@@ -20,11 +20,19 @@ import type { CatalogProduct } from '../db/catalogTypes.js';
 import { inventoryEngine } from './inventoryEngine.js';
 import { loadCatalogIndex, productEngine } from './productEngine.js';
 import { pricingEngine } from './pricingEngine.js';
+import { loadTenantSalesMetrics, type ProductSalesMetric } from './salesMetricsEngine.js';
 
 const DEFAULT_PLP_PAGE_SIZE = 12;
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_SUGGESTIONS_LIMIT = 6;
-const SORT_OPTIONS: SearchSortOption[] = ['relevance', 'newest', 'price_asc', 'price_desc', 'name_asc'];
+const SORT_OPTIONS: SearchSortOption[] = [
+  'relevance',
+  'best_sellers',
+  'newest',
+  'price_asc',
+  'price_desc',
+  'name_asc',
+];
 
 /**
  * Resuelve el tamaño de página efectivo respetando `tenant_settings.plp_page_size`
@@ -197,9 +205,26 @@ function relevanceScore(candidate: Candidate, queryNorm: string, tokens: string[
   return 10;
 }
 
-function sortCandidates(list: Candidate[], sort: SearchSortOption, queryNorm: string, tokens: string[]): Candidate[] {
+function sortCandidates(
+  list: Candidate[],
+  sort: SearchSortOption,
+  queryNorm: string,
+  tokens: string[],
+  salesByProductId?: Map<string, ProductSalesMetric>
+): Candidate[] {
   const sorted = [...list];
   switch (sort) {
+    case 'best_sellers':
+      return sorted.sort((a, b) => {
+        const soldDiff =
+          (salesByProductId?.get(b.product.id)?.soldCount ?? 0) -
+          (salesByProductId?.get(a.product.id)?.soldCount ?? 0);
+        if (soldDiff !== 0) return soldDiff;
+        const revDiff =
+          (salesByProductId?.get(b.product.id)?.revenueCents ?? 0) -
+          (salesByProductId?.get(a.product.id)?.revenueCents ?? 0);
+        return revDiff !== 0 ? revDiff : a.order - b.order;
+      });
     case 'newest':
       return sorted.sort(
         (a, b) => b.product.createdAt.localeCompare(a.product.createdAt) || a.order - b.order
@@ -300,6 +325,7 @@ function buildRefinements(
 export class SearchEngine {
   public async searchProducts(params: SearchProductsParams): Promise<SearchProductsResult> {
     const index = await loadCatalogIndex(params.tenantId);
+    const sales = await loadTenantSalesMetrics(params.tenantId, index);
     const scope: Scope = params.context === 'admin' ? 'admin' : 'storefront';
     const candidates = getCandidates(index, scope);
 
@@ -310,7 +336,7 @@ export class SearchEngine {
     const sort = normalizeSort(params.sort);
 
     const matched = candidates.filter((c) => matchesFilters(index, c, filters, tokens));
-    const sorted = sortCandidates(matched, sort, queryNorm, tokens);
+    const sorted = sortCandidates(matched, sort, queryNorm, tokens, sales.byProductId);
 
     const pageSize = resolvePageSize(params.pageSize, params.plpPageSize);
     const totalItems = sorted.length;
@@ -321,7 +347,7 @@ export class SearchEngine {
     const ctx = { currency: params.currency, locale: params.locale };
     const items = sorted
       .slice(offset, offset + pageSize)
-      .map((c) => productEngine.buildTile(index, c.product, ctx));
+      .map((c) => productEngine.buildTile(index, c.product, ctx, sales.byProductId.get(c.product.id)));
 
     return {
       context: params.context,

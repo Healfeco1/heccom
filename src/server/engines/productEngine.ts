@@ -25,6 +25,7 @@ import { createProductFullModel } from '../models/productFullModel.js';
 import { buildProductTileModel } from '../models/productTileModel.js';
 import { inventoryEngine } from './inventoryEngine.js';
 import { pricingEngine } from './pricingEngine.js';
+import { loadTenantSalesMetrics, type ProductSalesMetric } from './salesMetricsEngine.js';
 
 export interface ProductContext {
   currency?: string;
@@ -44,7 +45,12 @@ export class ProductEngine {
   // -------------------------------------------------------------------------
   // Tiles (PLP, sugerencias, admin)
   // -------------------------------------------------------------------------
-  public buildTile(index: CatalogIndex, product: CatalogProduct, ctx: ProductContext = {}): ProductTile {
+  public buildTile(
+    index: CatalogIndex,
+    product: CatalogProduct,
+    ctx: ProductContext = {},
+    salesMetric?: ProductSalesMetric | null
+  ): ProductTile {
     const pricing = pricingEngine.resolveProductPricing(index, product);
     const inventory = inventoryEngine.getProductInventory(index, product);
     const productMedia = (index.mediaByProduct.get(product.id) ?? []).filter(
@@ -71,6 +77,9 @@ export class ProductEngine {
         ats: inventory.ats,
         perpetual: inventory.perpetual,
         swatches: product.type === 'master' ? this.tileSwatches(index, product) : [],
+        sold_count: salesMetric?.soldCount ?? 0,
+        category_rank: salesMetric?.bestCategoryRank ?? null,
+        is_best_seller: salesMetric?.isBestSeller ?? false,
       },
       ctx
     );
@@ -86,7 +95,8 @@ export class ProductEngine {
     ctx: ProductContext = {}
   ): Promise<ProductFull | null> {
     const index = await loadCatalogIndex(tenantId);
-    return this.buildFull(index, slug, selection, undefined, ctx);
+    const sales = await loadTenantSalesMetrics(tenantId, index);
+    return this.buildFull(index, slug, selection, undefined, ctx, sales.byProductId);
   }
 
   // -------------------------------------------------------------------------
@@ -100,7 +110,8 @@ export class ProductEngine {
     ctx: ProductContext = {}
   ): Promise<ProductFull | null> {
     const index = await loadCatalogIndex(tenantId);
-    return this.buildFull(index, slug, selection, changedAttribute, ctx);
+    const sales = await loadTenantSalesMetrics(tenantId, index);
+    return this.buildFull(index, slug, selection, changedAttribute, ctx, sales.byProductId);
   }
 
   // -------------------------------------------------------------------------
@@ -111,7 +122,8 @@ export class ProductEngine {
     slug: string,
     requestedSelection: Record<string, string>,
     changedAttribute: string | undefined,
-    ctx: ProductContext
+    ctx: ProductContext,
+    salesByProductId?: Map<string, ProductSalesMetric>
   ): ProductFull | null {
     let product = index.bySlug.get(slug);
     if (!product) return null;
@@ -155,6 +167,8 @@ export class ProductEngine {
       .filter((c): c is NonNullable<typeof c> => Boolean(c))
       .map((c) => ({ slug: c.slug, name: c.name }));
 
+    const salesMetric = salesByProductId?.get(product.id);
+
     return createProductFullModel(
       {
         id: product.id,
@@ -172,6 +186,9 @@ export class ProductEngine {
         sale_price_cents: pricing.saleCents,
         ats: inventory.ats,
         perpetual: inventory.perpetual,
+        sold_count: salesMetric?.soldCount ?? 0,
+        category_rank: salesMetric?.bestCategoryRank ?? null,
+        is_best_seller: salesMetric?.isBestSeller ?? false,
         master_product_id: product.type === 'master' ? product.id : null,
         variant_id: variant.id,
         variation_attributes: variant.variationAttributes,

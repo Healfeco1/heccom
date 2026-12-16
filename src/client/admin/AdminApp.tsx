@@ -16,6 +16,7 @@ const AdminCatalogHubPage = lazy(() => import('./products/AdminCatalogHubPage'))
 const AdminProductsPage = lazy(() => import('./products/AdminProductsPage'));
 const AdminProductEditorPage = lazy(() => import('./products/AdminProductEditorPage'));
 const AdminCategoriesPage = lazy(() => import('./products/AdminCategoriesPage'));
+const AdminBestSellersPage = lazy(() => import('./products/AdminBestSellersPage'));
 const AdminMarketingHubPage = lazy(() => import('./marketing/AdminMarketingHubPage'));
 const AdminMarketingPage = lazy(() => import('./marketing/AdminMarketingPage'));
 const AdminBannersPage = lazy(() => import('./marketing/AdminBannersPage'));
@@ -187,6 +188,7 @@ export function AdminApp() {
           <Route path="catalog/products/new" element={<AdminProductEditorPage />} />
           <Route path="catalog/products/:id" element={<AdminProductEditorPage />} />
           <Route path="catalog/categories" element={<AdminCategoriesPage />} />
+          <Route path="catalog/best-sellers" element={<AdminBestSellersPage />} />
           <Route
             path="catalog/import-export"
             element={

@@ -4,6 +4,7 @@ export type SearchContext = 'plp' | 'suggestions' | 'admin';
 
 export type SearchSortOption =
   | 'relevance'
+  | 'best_sellers'
   | 'newest'
   | 'price_asc'
   | 'price_desc'

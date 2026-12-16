@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import type { CartViewModel, MiniCartViewModel, ProductFull } from '@shared/types/index';
+import { formatSoldCount } from '@shared/helpers/soldCountFormatter';
+import type { CartViewModel, MiniCartViewModel, ProductFull, ReviewsResponse } from '@shared/types/index';
 import { apiFetch, isAbortError } from '../../core/apiClient';
 import { trackAddToCart, trackViewContent } from '../../core/analytics';
 import { useCart, useTenant } from '../../core/store';
@@ -40,7 +41,9 @@ export function PdpPage() {
   const [error, setError] = useState<string | null>(null);
   const [belowFoldVisible, setBelowFoldVisible] = useState(false);
   const [showStickyBar, setShowStickyBar] = useState(false);
+  const [reviewsData, setReviewsData] = useState<ReviewsResponse | null>(null);
   const belowFoldRef = useRef<HTMLDivElement>(null);
+  const reviewsSectionRef = useRef<HTMLDivElement>(null);
   const primaryAddToCartRef = useRef<HTMLDivElement>(null);
   const { tenant } = useTenant();
   const { syncCartCount, showCartToast } = useCart();
@@ -134,6 +137,24 @@ export function PdpPage() {
     window.scrollTo({ top: 0 });
     return () => controller.abort();
   }, [slug]);
+
+  // Consulta reseñas aprobadas estrictamente de este product.id (1 sola petición compartida)
+  useEffect(() => {
+    if (!product?.id || tenant?.storefrontFeatures?.show_reviews === false) {
+      setReviewsData(null);
+      return;
+    }
+    const controller = new AbortController();
+    apiFetch<ReviewsResponse>('/reviews', {
+      params: { productId: product.id },
+      signal: controller.signal,
+    })
+      .then((res) => setReviewsData(res))
+      .catch((err) => {
+        if (!isAbortError(err)) setReviewsData(null);
+      });
+    return () => controller.abort();
+  }, [product?.id, tenant?.storefrontFeatures?.show_reviews]);
 
   // Sticky Add to Cart en móvil: aparece cuando el botón principal sale del viewport
   useEffect(() => {
@@ -277,6 +298,20 @@ export function PdpPage() {
       ? Math.round((1 - price.effectivePriceCents / price.listPriceCents) * 100)
       : 0;
   const category = product.categories[0];
+  const soldLabel = formatSoldCount(product.soldCount);
+  const showCategoryRank =
+    Boolean(product.isBestSeller) &&
+    Boolean(product.categoryRank) &&
+    (product.categoryRank?.position ?? 99) <= 3;
+  const reviewCount = reviewsData?.summary.totalReviews ?? 0;
+  const reviewAvg = reviewsData?.summary.averageRating ?? 0;
+
+  const scrollToReviews = () => {
+    setBelowFoldVisible(true);
+    window.setTimeout(() => {
+      reviewsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   return (
     <article className="space-y-6">
@@ -306,16 +341,63 @@ export function PdpPage() {
         </div>
 
         <div className={`space-y-5 transition-opacity ${updating ? 'opacity-60' : ''}`} aria-busy={updating}>
-          <div>
-            {product.brand && (
-              <p className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                {product.brand}
-              </p>
+          <div className="space-y-1.5">
+            {(soldLabel || product.brand) && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                {soldLabel && <span>Nuevo &nbsp;|&nbsp; {soldLabel}</span>}
+                {soldLabel && product.brand && <span aria-hidden="true">·</span>}
+                {product.brand && (
+                  <span className="font-medium uppercase tracking-wide">{product.brand}</span>
+                )}
+              </div>
             )}
+
+            {showCategoryRank && product.categoryRank && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="rounded bg-orange-500 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                  MÁS VENDIDO
+                </span>
+                <Link
+                  to={`/?category=${encodeURIComponent(product.categoryRank.categorySlug)}&sort=best_sellers`}
+                  className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  {product.categoryRank.position}º en {product.categoryRank.categoryName}
+                </Link>
+              </div>
+            )}
+
             <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 sm:text-3xl">
               {product.name}
             </h1>
-            <p className="mt-1 text-xs text-neutral-400 dark:text-neutral-500">SKU: {product.sku}</p>
+
+            {reviewCount > 0 && (
+              <button
+                type="button"
+                onClick={scrollToReviews}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 transition hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"
+              >
+                <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                  {reviewAvg.toFixed(1)}
+                </span>
+                <span className="inline-flex text-sm leading-none" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <span
+                      key={star}
+                      className={
+                        star <= Math.round(reviewAvg)
+                          ? 'text-amber-400'
+                          : 'text-neutral-300 dark:text-neutral-700'
+                      }
+                    >
+                      ★
+                    </span>
+                  ))}
+                </span>
+                <span className="text-neutral-500 dark:text-neutral-400">({reviewCount})</span>
+              </button>
+            )}
+
+            <p className="text-xs text-neutral-400 dark:text-neutral-500">SKU: {product.sku}</p>
           </div>
 
           <div className="flex flex-wrap items-baseline gap-3">
@@ -491,12 +573,15 @@ export function PdpPage() {
                   showBoughtTogether={tenant.storefrontFeatures?.show_bought_together !== false}
                 />
               )}
-            {tenant?.storefrontFeatures?.show_reviews !== false && (
-              <ReviewsSection
-                productId={product.id}
-                productSlug={product.slug}
-                title="Opiniones sobre este producto"
-              />
+            {tenant?.storefrontFeatures?.show_reviews !== false && reviewCount > 0 && (
+              <div ref={reviewsSectionRef} id="pdp-reviews" className="scroll-mt-24">
+                <ReviewsSection
+                  productId={product.id}
+                  productSlug={product.slug}
+                  title="Opiniones sobre este producto"
+                  initialData={reviewsData}
+                />
+              </div>
             )}
           </Suspense>
         )}
