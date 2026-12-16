@@ -32,6 +32,7 @@ function StorefrontShell() {
     dismissCartToast,
   } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileAccountOpen, setMobileAccountOpen] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(104);
   const [searchParams] = useSearchParams();
   const headerRef = useRef<HTMLElement>(null);
@@ -69,7 +70,10 @@ function StorefrontShell() {
 
   // Bloqueo de scroll del fondo y cierre con Escape para el Drawer móvil
   useEffect(() => {
-    if (!mobileMenuOpen) return;
+    if (!mobileMenuOpen) {
+      setMobileAccountOpen(false);
+      return;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
@@ -523,8 +527,13 @@ function StorefrontShell() {
                   Cuenta
                 </p>
                 {isAuthenticated && customer ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2.5 rounded-xl bg-neutral-50 p-2.5 dark:bg-neutral-900">
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      aria-expanded={mobileAccountOpen}
+                      onClick={() => setMobileAccountOpen((open) => !open)}
+                      className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5 text-left transition hover:bg-neutral-100 dark:border-white/10 dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
+                    >
                       <span
                         className="flex h-9 w-9 flex-none items-center justify-center rounded-full text-xs font-bold text-white"
                         style={{ backgroundColor: primary }}
@@ -539,39 +548,64 @@ function StorefrontShell() {
                           {customer.email}
                         </p>
                       </div>
-                    </div>
-                    <div className="space-y-0.5 text-sm">
-                      <Link
-                        to="/account/orders"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                      <svg
+                        className={`h-4 w-4 flex-none text-neutral-500 transition-transform duration-200 dark:text-neutral-400 ${
+                          mobileAccountOpen ? 'rotate-180' : ''
+                        }`}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        aria-hidden="true"
                       >
-                        Mis pedidos
-                      </Link>
-                      <Link
-                        to="/account/profile"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                      >
-                        Mi perfil
-                      </Link>
-                      <Link
-                        to="/account/addresses"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                      >
-                        Mis direcciones
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileMenuOpen(false);
-                          logout();
-                        }}
-                        className="flex min-h-[40px] w-full items-center rounded-lg px-2.5 text-left font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
-                      >
-                        Cerrar sesión
-                      </button>
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+
+                    <div
+                      className={`grid transition-[grid-template-rows] duration-200 ease-out ${
+                        mobileAccountOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+                      }`}
+                    >
+                      <div className="overflow-hidden">
+                        <div className="space-y-0.5 pt-1 text-sm">
+                          <Link
+                            to="/account/orders"
+                            onClick={() => setMobileMenuOpen(false)}
+                            tabIndex={mobileAccountOpen ? 0 : -1}
+                            className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                          >
+                            Mis pedidos
+                          </Link>
+                          <Link
+                            to="/account/profile"
+                            onClick={() => setMobileMenuOpen(false)}
+                            tabIndex={mobileAccountOpen ? 0 : -1}
+                            className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                          >
+                            Mi perfil
+                          </Link>
+                          <Link
+                            to="/account/addresses"
+                            onClick={() => setMobileMenuOpen(false)}
+                            tabIndex={mobileAccountOpen ? 0 : -1}
+                            className="flex min-h-[40px] items-center rounded-lg px-2.5 text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                          >
+                            Mis direcciones
+                          </Link>
+                          <button
+                            type="button"
+                            tabIndex={mobileAccountOpen ? 0 : -1}
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              logout();
+                            }}
+                            className="flex min-h-[40px] w-full items-center rounded-lg px-2.5 text-left font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                          >
+                            Cerrar sesión
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ) : (
